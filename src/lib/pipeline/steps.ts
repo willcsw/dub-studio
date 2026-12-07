@@ -7,7 +7,7 @@
 import { languages } from "@/config/languages";
 import { config, type StepName } from "@/config/pipeline";
 import { PipelineError } from "@/lib/errors";
-import { claudeJson } from "@/lib/providers/claude";
+import { llmJson } from "@/lib/providers/llm";
 import { speak, transcribe } from "@/lib/providers/elevenlabs";
 import { buildSegments } from "@/lib/pipeline/segment";
 import type { Glossary, SegmentRow, StepContext, StepResult } from "@/lib/pipeline/types";
@@ -138,14 +138,14 @@ const glossarySchema = {
 async function buildGlossary(job: StepContext["job"], segs: SegmentRow[]): Promise<Glossary> {
   const src = languages[job.source_lang];
   const tgt = languages[job.target_lang];
-  return claudeJson<Glossary>({
+  return llmJson<Glossary>({
+    task: "translate",
     system: `You prepare ${src.promptName} transcripts for translation into ${tgt.promptName}. The transcript comes from speech recognition and may contain misheard words (for Chinese, wrong characters with the same sound).`,
     context: transcriptContext(segs),
     prompt: `Return:
 1. summary: 3-6 sentences in English on what this recording is about, who the speakers seem to be (names, roles, how they address each other) and its tone.
 2. terms: every name and recurring term a translator must render the same way each time: people, companies, products, places, titles of shows or books, slang, technical terms. For each: the ${src.promptName} form as it appears (if it is clearly misheard, give the correct form and say so in the note), the ${tgt.promptName} rendering (the standard one if it exists, otherwise a transliteration following ${tgt.promptName} conventions; keep Latin-script brand names as they are), and a short note in English. Skip ordinary words. Return an empty list if there are none.`,
     schema: glossarySchema,
-    effort: config.translateEffort,
   });
 }
 
@@ -204,17 +204,17 @@ The translation will be spoken by a text-to-speech voice over the original video
       })),
     });
 
-    const out = await claudeJson<{ translations: { id: number; text: string }[] }>({
+    const out = await llmJson<{ translations: { id: number; text: string }[] }>({
+      task: "translate",
       system,
       context: transcriptContext(segs),
       prompt,
       schema: translateSchema,
-      effort: config.translateEffort,
     });
 
     const byId = new Map(out.translations.map((t) => [t.id, t.text.trim()]));
     const missing = batch.filter((s) => !byId.has(s.idx));
-    if (missing.length === batch.length) throw new PipelineError("Claude returned no translations for this batch.", true);
+    if (missing.length === batch.length) throw new PipelineError("The model returned no translations for this batch.", true);
 
     for (const s of batch) {
       const text = byId.get(s.idx);
@@ -305,12 +305,12 @@ Only change lines that need it. Return every line you were given, by id.${glossa
       })),
     });
 
-    const out = await claudeJson<{
+    const out = await llmJson<{
       reviews: { id: number; verdict: "ok" | "fixed" | "flagged"; text: string; note: string }[];
-    }>({ system, context: transcriptContext(segs), prompt, schema: reviewSchema, effort: config.reviewEffort });
+    }>({ task: "review", system, context: transcriptContext(segs), prompt, schema: reviewSchema });
 
     const byId = new Map(out.reviews.map((r) => [r.id, r]));
-    if (!batch.some((s) => byId.has(s.idx))) throw new PipelineError("Claude returned no reviews for this batch.", true);
+    if (!batch.some((s) => byId.has(s.idx))) throw new PipelineError("The model returned no reviews for this batch.", true);
 
     for (const s of batch) {
       const r = byId.get(s.idx);

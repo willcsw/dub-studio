@@ -1,0 +1,83 @@
+/**
+ * DeepSeek chat completions (OpenAI-compatible) returning JSON.
+ *
+ * DeepSeek's JSON mode guarantees valid JSON but not a particular shape, so
+ * the schema is included in the instructions and the reply is checked
+ * against it here. DeepSeek caches repeated prompt prefixes automatically,
+ * so the system prompt and full transcript go first.
+ *
+ * Both current models think before answering, and the thinking counts
+ * against max_tokens, so the cap is high.
+ */
+import { PipelineError, isRetryableStatus, retryAfterMs } from "@/lib/errors";
+import { checkSchema, type JsonSchema } from "@/lib/providers/schema";
+
+const API_URL = `${(process.env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com").replace(/\/$/, "")}/chat/completions`;
+
+export async function deepseekJson<T>(opts: {
+  model: string;
+  system: string;
+  context: string;
+  prompt: string;
+  schema: JsonSchema;
+}): Promise<T> {
+  const apiKey = process.env.DEEPSEEK_API_KEY;
+  if (!apiKey) throw new PipelineError("DEEPSEEK_API_KEY is not set");
+
+  const system = `${opts.system}
+
+Reply with a single JSON object only, matching this JSON Schema exactly:
+${JSON.stringify(opts.schema)}`;
+
+  let res: Response;
+  try {
+    res = await fetch(API_URL, {
+      method: "POST",
+      // Under the time an /advance call has left after starting a batch.
+      signal: AbortSignal.timeout(170_000),
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model: opts.model,
+        max_tokens: 32000,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: `${opts.context}\n\n${opts.prompt}` },
+        ],
+      }),
+    });
+  } catch (err) {
+    const timedOut = (err as Error).name === "TimeoutError";
+    throw new PipelineError(timedOut ? "DeepSeek took too long to answer." : `Could not reach DeepSeek: ${(err as Error).message}`, true);
+  }
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    // 402 = out of credit: not temporary.
+    throw new PipelineError(
+      `DeepSeek API error ${res.status}: ${body.slice(0, 500)}`,
+      res.status !== 402 && isRetryableStatus(res.status),
+      retryAfterMs(res.headers),
+    );
+  }
+
+  const data = (await res.json()) as {
+    choices?: { finish_reason: string; message: { content?: string | null } }[];
+  };
+  const choice = data.choices?.[0];
+  if (!choice) throw new PipelineError("DeepSeek returned no answer.", true);
+  if (choice.finish_reason === "length") throw new PipelineError("DeepSeek's reply was cut off (too long for one batch).", true);
+  if (choice.finish_reason === "content_filter") {
+    throw new PipelineError("DeepSeek declined this content. Edit the lines or switch LLM_PROVIDER to claude.");
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(choice.message.content ?? "");
+  } catch {
+    throw new PipelineError("DeepSeek returned invalid JSON.", true);
+  }
+  const problem = checkSchema(parsed, opts.schema);
+  if (problem) throw new PipelineError(`DeepSeek's reply didn't match the expected format (${problem}).`, true);
+  return parsed as T;
+}
