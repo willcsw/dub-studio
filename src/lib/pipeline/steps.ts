@@ -4,7 +4,7 @@
  * most the batch in flight. Calling a handler again continues where it left
  * off: it only picks up lines that don't have a result yet.
  */
-import { languages } from "@/config/languages";
+import { detectScript, languages } from "@/config/languages";
 import { config, type StepName } from "@/config/pipeline";
 import { PipelineError } from "@/lib/errors";
 import { llmJson } from "@/lib/providers/llm";
@@ -62,6 +62,17 @@ async function runTranscribe(ctx: StepContext): Promise<StepResult> {
   const result = await transcribe(signed.signedUrl, languages[job.source_lang].sttCode);
   const segments = buildSegments(result.words ?? []);
   if (segments.length === 0) throw new PipelineError("No speech was found in this file.");
+
+  // Stop before any translation or voice credit is spent if the audio is in
+  // a different language than the job says.
+  const heard = detectScript(segments.map((s) => s.text).join(""));
+  if (heard && heard !== job.source_lang) {
+    const said = `${languages[job.source_lang].label} → ${languages[job.target_lang].label}`;
+    throw new PipelineError(
+      `This recording is in ${languages[heard].label}, but the job is set to ${said}. ` +
+        `Delete this job and create it again with "From" set to ${languages[heard].label}.`,
+    );
+  }
 
   // Replace any lines from an earlier attempt, then save the new ones.
   must(await db().from("dub_segments").delete().eq("job_id", job.id));

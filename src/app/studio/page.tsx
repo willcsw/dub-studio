@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { languageCodes, languages, type LanguageCode } from "@/config/languages";
+import { defaultDirection, languageCodes, languages, type LanguageCode } from "@/config/languages";
 import { Header, JobBadge, btn, formatTime, input } from "@/components/ui";
 import type { Job } from "@/lib/pipeline/types";
 import type { ResolvedLink } from "@/lib/podcast";
@@ -65,8 +65,8 @@ export default function StudioPage() {
   const [me, setMe] = useState("");
   const [error, setError] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
-  const [source, setSource] = useState<LanguageCode>("ru");
-  const [target, setTarget] = useState<LanguageCode>("zh");
+  const [source, setSource] = useState<LanguageCode>(defaultDirection.source);
+  const [target, setTarget] = useState<LanguageCode>(defaultDirection.target);
   const [mode, setMode] = useState<"file" | "link">("file");
   const [link, setLink] = useState("");
   const [resolved, setResolved] = useState<ResolvedLink | null>(null);
