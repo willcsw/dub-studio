@@ -63,4 +63,12 @@ export type StepContext = {
   job: Job;
   /** Epoch ms after which the handler should stop starting new work. */
   deadline: number;
+  /** What this step saved so far (its checkpoint), e.g. the translation glossary. */
+  meta: Record<string, unknown>;
+};
+
+/** Names and terms collected before translation, so they're rendered the same way throughout. */
+export type Glossary = {
+  summary: string;
+  terms: { source: string; target: string; note: string }[];
 };

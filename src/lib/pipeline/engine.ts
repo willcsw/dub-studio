@@ -84,7 +84,7 @@ export async function advanceJob(jobId: string): Promise<AdvanceResult> {
     });
 
     try {
-      const result = await handlers[step.step]({ job, deadline: started + WORK_BUDGET_MS });
+      const result = await handlers[step.step]({ job, deadline: started + WORK_BUDGET_MS, meta: step.meta ?? {} });
       const meta = { ...step.meta, ...(result.meta ?? {}) };
       if (result.done) {
         await updateStep(jobId, step.step, {

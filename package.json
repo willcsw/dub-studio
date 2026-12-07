@@ -9,7 +9,9 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "@supabase/supabase-js": "^2.120.0",
+    "fast-xml-parser": "^5.12.1",
     "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

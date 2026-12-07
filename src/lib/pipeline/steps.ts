@@ -10,8 +10,9 @@ import { PipelineError } from "@/lib/errors";
 import { claudeJson } from "@/lib/providers/claude";
 import { speak, transcribe } from "@/lib/providers/elevenlabs";
 import { buildSegments } from "@/lib/pipeline/segment";
-import type { SegmentRow, StepContext, StepResult } from "@/lib/pipeline/types";
+import type { Glossary, SegmentRow, StepContext, StepResult } from "@/lib/pipeline/types";
 import { bucket, db, must } from "@/lib/supabase";
+import { pcmToMp3 } from "@/lib/mp3";
 import { pcmSeconds, pcmToWav, wavPcm } from "@/lib/wav";
 
 const sec = (n: number | string | null) => Number(n ?? 0);
@@ -115,11 +116,65 @@ const translateSchema = {
   },
 };
 
+const glossarySchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["summary", "terms"],
+  properties: {
+    summary: { type: "string" },
+    terms: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["source", "target", "note"],
+        properties: { source: { type: "string" }, target: { type: "string" }, note: { type: "string" } },
+      },
+    },
+  },
+};
+
+/** One pass over the whole transcript: what it's about, and how to render every name and term. */
+async function buildGlossary(job: StepContext["job"], segs: SegmentRow[]): Promise<Glossary> {
+  const src = languages[job.source_lang];
+  const tgt = languages[job.target_lang];
+  return claudeJson<Glossary>({
+    system: `You prepare ${src.promptName} transcripts for translation into ${tgt.promptName}. The transcript comes from speech recognition and may contain misheard words (for Chinese, wrong characters with the same sound).`,
+    context: transcriptContext(segs),
+    prompt: `Return:
+1. summary: 3-6 sentences in English on what this recording is about, who the speakers seem to be (names, roles, how they address each other) and its tone.
+2. terms: every name and recurring term a translator must render the same way each time: people, companies, products, places, titles of shows or books, slang, technical terms. For each: the ${src.promptName} form as it appears (if it is clearly misheard, give the correct form and say so in the note), the ${tgt.promptName} rendering (the standard one if it exists, otherwise a transliteration following ${tgt.promptName} conventions; keep Latin-script brand names as they are), and a short note in English. Skip ordinary words. Return an empty list if there are none.`,
+    schema: glossarySchema,
+    effort: config.translateEffort,
+  });
+}
+
+function glossaryText(g: Glossary | undefined) {
+  if (!g) return "";
+  const terms = g.terms.map((t) => `- ${t.source} → ${t.target}${t.note ? ` (${t.note})` : ""}`).join("\n");
+  return `\n\nAbout this recording:\n${g.summary}\n\nGlossary: always use these renderings.\n${terms || "(no special terms)"}`;
+}
+
+/** The glossary saved by the translate step, for the review step. */
+async function savedGlossary(jobId: string): Promise<Glossary | undefined> {
+  const row = must(
+    await db().from("dub_steps").select("meta").eq("job_id", jobId).eq("step", "translate").maybeSingle(),
+  ) as { meta: { glossary?: Glossary } } | null;
+  return row?.meta?.glossary;
+}
+
 async function runTranslate(ctx: StepContext): Promise<StepResult> {
   const { job } = ctx;
   const segs = await allSegments(job.id);
   const src = languages[job.source_lang];
   const tgt = languages[job.target_lang];
+
+  // First a glossary, saved as its own checkpoint before any line is translated.
+  const glossary = ctx.meta.glossary as Glossary | undefined;
+  if (!glossary) {
+    return { done: false, meta: { glossary: await buildGlossary(job, segs) } };
+  }
+
   const system = `You translate transcripts for voice-over dubbing, from ${src.promptName} into ${tgt.promptName}.
 
 The translation will be spoken by a text-to-speech voice over the original video, line by line, at the original timing. For every line:
@@ -130,11 +185,11 @@ The translation will be spoken by a text-to-speech voice over the original video
 - Write numbers, units and abbreviations the way they should be spoken.
 - Transcripts come from speech recognition and may contain mistakes; translate what was most likely said.
 - If a line is only a filler sound or hesitation, give a short natural equivalent, or an empty string if nothing should be spoken.
-- Return only the translated text for each line: no notes, quotes or explanations.`;
+- Return only the translated text for each line: no notes, quotes or explanations.${glossaryText(glossary)}`;
 
   for (;;) {
     const todo = segs.filter((s) => s.draft_text === null);
-    if (todo.length === 0) return { done: true, meta: { lines: segs.length } };
+    if (todo.length === 0) return { done: true, meta: { lines: segs.length, terms: glossary.terms.length } };
     if (!hasTime(ctx, 120_000)) return { done: false, meta: { remaining: todo.length } };
 
     const batch = todo.slice(0, config.batchSize);
@@ -215,7 +270,7 @@ Then give one verdict per line:
 - "fixed": you corrected it. Put the corrected line in "text" and a short reason in "note" (in English).
 - "flagged": there is a problem you cannot confidently fix, for example the source transcript looks garbled or the meaning is ambiguous. Put your best version in "text" and explain the problem for a human reviewer in "note" (in English).
 
-Only change lines that need it. Return every line you were given, by id.`;
+Only change lines that need it. Return every line you were given, by id.${glossaryText(await savedGlossary(job.id))}`;
 
   let flagged = 0;
   let fixed = 0;
@@ -385,8 +440,9 @@ async function runAssemble(ctx: StepContext): Promise<StepResult> {
   const out = new Uint8Array(totalSamples * 2);
   for (const p of placements) out.set(p.pcm, p.at * 2);
 
-  const path = `jobs/${job.id}/output.wav`;
-  must(await bucket().upload(path, pcmToWav(out, rate), { contentType: "audio/wav", upsert: true }));
+  // MP3 keeps long episodes under the storage file-size limit (see lib/mp3.ts).
+  const path = `jobs/${job.id}/output.mp3`;
+  must(await bucket().upload(path, await pcmToMp3(out, rate), { contentType: "audio/mpeg", upsert: true }));
   must(await db().from("dub_jobs").update({ output_path: path }).eq("id", job.id));
   return {
     done: true,

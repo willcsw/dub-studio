@@ -1,12 +1,22 @@
 # Dub Studio
 
-Upload a Russian or Chinese audio/video file and get it dubbed into the other
-language:
+Upload a Russian or Chinese audio/video file, or paste a podcast link, and get
+it dubbed into the other language:
 
 ```
-upload → transcribe → translate → AI review → voice → combine
-         ElevenLabs   Claude      Claude      ElevenLabs  (in-app)
+upload or link → transcribe → glossary + translate → AI review → voice → combine
+                 ElevenLabs   Claude                 Claude      ElevenLabs  (in-app, MP3)
 ```
+
+Before translating, one pass over the whole transcript writes a short summary
+and a glossary of names and terms; translation and review both use it, so a
+name is rendered the same way in minute 1 and minute 40. It's shown on the job
+page.
+
+**Podcast links:** paste an RSS feed, an Apple Podcasts link or a direct audio
+link, pick the episode, and the server downloads it. YouTube, Xiaoyuzhou and
+Spotify links aren't supported (they need special downloaders, or the audio
+is copy-protected): save the audio and upload it instead.
 
 Each step saves its results before the next one starts, so a failure never
 loses earlier work. Temporary errors (rate limits, timeouts) are retried
@@ -47,11 +57,11 @@ from working on the same job at once.
 | Table | One row per | Holds |
 |---|---|---|
 | `dub_jobs` | uploaded file | languages, status, file paths, duration, who made it |
-| `dub_steps` | step per job | status, attempts, last error, next retry time, summary (`meta`) |
+| `dub_steps` | step per job | status, attempts, last error, next retry time, summary (`meta`; the translate step's holds the glossary) |
 | `dub_segments` | transcript line | start/end time, speaker, source text, draft translation, final (reviewed or edited) text, review verdict + note, generated audio path, length and speed |
 
 Files in the `dub` bucket: `jobs/<id>/original.<ext>`,
-`jobs/<id>/lines/<n>.wav` (one per line), `jobs/<id>/output.wav`.
+`jobs/<id>/lines/<n>.wav` (one per line), `jobs/<id>/output.mp3`.
 
 ## Where to change things
 
@@ -59,17 +69,22 @@ Files in the `dub` bucket: `jobs/<id>/original.<ext>`,
 |---|---|
 | Languages (add English etc.) | `src/config/languages.ts` |
 | Models, voice, retries, batch size | `src/config/pipeline.ts` / env vars |
-| Translation and review instructions | `src/lib/pipeline/steps.ts` |
+| Translation, glossary and review instructions | `src/lib/pipeline/steps.ts` |
+| Podcast link handling | `src/lib/podcast.ts` |
 | How lines are split | `src/lib/pipeline/segment.ts` |
 
 ## Limits to know
 
-- **Upload size:** Supabase's free plan caps uploads at 50 MB. For video,
-  extracting the audio first (e.g. to MP3) keeps files small. Raise the bucket
-  limit and `NEXT_PUBLIC_MAX_UPLOAD_MB` on a paid plan.
+- **Upload size:** Supabase's free plan caps files at 50 MB, for uploads and
+  podcast downloads alike. For video, extracting the audio first (e.g. to MP3)
+  keeps files small. Raise the bucket limit and `NEXT_PUBLIC_MAX_UPLOAD_MB` on
+  a paid plan.
+- **Length:** 30 minutes by default (`NEXT_PUBLIC_MAX_DURATION_MIN`). Many
+  podcast episodes are longer; raise it if your plans allow. Cost and
+  processing time grow with length.
 - **Timing:** each line is placed at its original start time. Lines that run
   long are re-voiced up to 1.2× faster; if still too long, the next line starts
   after it (shown as "Runs Xs long" and "up to Ns behind").
-- **Output** is a WAV audio track (24 kHz mono). Combining it with the video is
-  not done in-app.
+- **Output** is an MP3 audio track (24 kHz mono, 64 kbps, ~0.5 MB per minute).
+  Combining it with the video is not done in-app.
 - **Access:** one shared passcode. Anyone with it can see and delete all jobs.

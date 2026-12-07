@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { languages } from "@/config/languages";
 import { STEP_LABELS } from "@/config/pipeline";
 import { Header, JobBadge, StepDot, btn, formatTime } from "@/components/ui";
-import type { Job, SegmentRow, Step } from "@/lib/pipeline/types";
+import type { Glossary, Job, SegmentRow, Step } from "@/lib/pipeline/types";
 
 type Data = { job: Job; steps: Step[]; segments: SegmentRow[] };
 type Filter = "all" | "flagged" | "fixed" | "long" | "edited";
@@ -21,7 +21,7 @@ function stepSummary(step: Step): string {
     case "transcribe":
       return `${m.lines} lines${m.duration_s ? ` · ${formatTime(m.duration_s as number)}` : ""}`;
     case "translate":
-      return `${m.lines} lines`;
+      return `${m.lines} lines${m.terms ? ` · ${m.terms} glossary terms` : ""}`;
     case "review":
       return `${m.ok ?? 0} ok · ${m.fixed ?? 0} fixed · ${m.flagged ?? 0} flagged`;
     case "synthesize":
@@ -151,6 +151,7 @@ export default function JobPage() {
   const exportUrl = (format: string, lang: string) => `/api/jobs/${id}/export?format=${format}&lang=${lang}`;
   const src = languages[job.source_lang];
   const tgt = languages[job.target_lang];
+  const glossary = steps.find((s) => s.step === "translate")?.meta.glossary as Glossary | undefined;
 
   return (
     <>
@@ -227,6 +228,31 @@ export default function JobPage() {
           )}
         </section>
 
+        {glossary && (
+          <details className="rounded-2xl bg-white px-5 py-4 shadow-sm ring-1 ring-slate-200">
+            <summary className="cursor-pointer font-semibold">
+              Summary and glossary <span className="font-normal text-slate-500">({glossary.terms.length} terms used in translation and review)</span>
+            </summary>
+            <p className="mt-3 text-sm text-slate-700">{glossary.summary}</p>
+            {glossary.terms.length > 0 && (
+              <table className="mt-3 w-full text-left text-sm">
+                <thead className="text-slate-500">
+                  <tr><th className="py-1 pr-4 font-medium">{src.label}</th><th className="py-1 pr-4 font-medium">{tgt.label}</th><th className="py-1 font-medium">Note</th></tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {glossary.terms.map((t, i) => (
+                    <tr key={i}>
+                      <td className="py-1 pr-4" lang={job.source_lang}>{t.source}</td>
+                      <td className="py-1 pr-4" lang={job.target_lang}>{t.target}</td>
+                      <td className="py-1 text-slate-500">{t.note}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </details>
+        )}
+
         {/* Output */}
         <section className="grid gap-4 md:grid-cols-2">
           <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
@@ -234,7 +260,7 @@ export default function JobPage() {
             {job.output_path ? (
               <>
                 <audio controls preload="none" className="mt-3 w-full" src={`/api/jobs/${id}/audio?kind=output&v=${encodeURIComponent(job.updated_at)}`} />
-                <a className={`${btn.secondary} mt-3`} href={`/api/jobs/${id}/audio?kind=output&download=1`}>Download WAV</a>
+                <a className={`${btn.secondary} mt-3`} href={`/api/jobs/${id}/audio?kind=output&download=1`}>Download {job.output_path.endsWith(".wav") ? "WAV" : "MP3"}</a>
               </>
             ) : (
               <p className="mt-2 text-sm text-slate-500">Appears here when all steps are done.</p>

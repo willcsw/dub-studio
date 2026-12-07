@@ -1,6 +1,7 @@
 import { isLanguage } from "@/config/languages";
-import { STEPS, config } from "@/config/pipeline";
+import { config } from "@/config/pipeline";
 import { json, readJson, withSession } from "@/lib/api";
+import { createJob } from "@/lib/jobs";
 import { bucket, db, must } from "@/lib/supabase";
 
 /** List recent jobs. */
@@ -39,33 +40,18 @@ export const POST = withSession(async (request, _ctx, session) => {
     return json({ error: `Files must be under ${config.maxDurationMin} minutes.` }, 400);
   }
 
-  const job = must(
-    await db()
-      .from("dub_jobs")
-      .insert({
-        title,
-        created_by: session.name,
-        source_lang: body.sourceLang,
-        target_lang: body.targetLang,
-        original_name: fileName,
-        original_mime: contentType,
-        original_bytes: size,
-        duration_s: durationS && Number.isFinite(durationS) ? durationS : null,
-      })
-      .select("id")
-      .single(),
-  ) as { id: string };
-
-  must(
-    await db()
-      .from("dub_steps")
-      .insert(STEPS.map((step, position) => ({ job_id: job.id, step, position }))),
-  );
-
-  const ext = (fileName.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? "bin").toLowerCase();
-  const path = `jobs/${job.id}/original.${ext}`;
-  must(await db().from("dub_jobs").update({ original_path: path }).eq("id", job.id));
-  const upload = must(await bucket().createSignedUploadUrl(path)) as { signedUrl: string };
+  const job = await createJob({
+    title,
+    createdBy: session.name,
+    sourceLang: body.sourceLang,
+    targetLang: body.targetLang,
+    fileName,
+    contentType,
+    size,
+    durationS: durationS && Number.isFinite(durationS) ? durationS : null,
+    ext: (fileName.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? "bin").toLowerCase(),
+  });
+  const upload = must(await bucket().createSignedUploadUrl(job.path)) as { signedUrl: string };
 
   return json({ id: job.id, uploadUrl: upload.signedUrl });
 });

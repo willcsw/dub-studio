@@ -24,7 +24,8 @@ export const GET = withSession<Ctx>(async (request, { params }) => {
     path = kind === "original" ? (job?.original_path ?? null) : (job?.output_path ?? null);
     if (job && url.searchParams.has("download")) {
       const base = job.title.replace(/[^\p{L}\p{N} _-]+/gu, "").trim() || "dub";
-      downloadName = `${base}.${job.target_lang}.wav`;
+      const ext = path?.match(/\.(\w+)$/)?.[1] ?? "mp3";
+      downloadName = `${base}.${kind === "output" ? job.target_lang : "original"}.${ext}`;
     }
   }
   if (!path) return json({ error: "No audio" }, 404);

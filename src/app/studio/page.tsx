@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { languageCodes, languages, type LanguageCode } from "@/config/languages";
 import { Header, JobBadge, btn, formatTime, input } from "@/components/ui";
 import type { Job } from "@/lib/pipeline/types";
+import type { ResolvedLink } from "@/lib/podcast";
 
 const MAX_UPLOAD_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB ?? 50);
 const MAX_DURATION_MIN = Number(process.env.NEXT_PUBLIC_MAX_DURATION_MIN ?? 30);
@@ -25,6 +26,23 @@ function mediaDuration(file: File): Promise<number | null> {
       URL.revokeObjectURL(url);
       resolve(null);
     };
+    el.src = url;
+  });
+}
+
+/** Length of a remote audio file, read from its metadata (null if unknown within 15 s). */
+function remoteDuration(url: string): Promise<number | null> {
+  return new Promise((resolve) => {
+    const el = document.createElement("audio");
+    const done = (v: number | null) => {
+      clearTimeout(timer);
+      el.removeAttribute("src");
+      resolve(v);
+    };
+    const timer = setTimeout(() => done(null), 15_000);
+    el.preload = "metadata";
+    el.onloadedmetadata = () => done(Number.isFinite(el.duration) ? el.duration : null);
+    el.onerror = () => done(null);
     el.src = url;
   });
 }
@@ -49,6 +67,11 @@ export default function StudioPage() {
   const [progress, setProgress] = useState<number | null>(null);
   const [source, setSource] = useState<LanguageCode>("ru");
   const [target, setTarget] = useState<LanguageCode>("zh");
+  const [mode, setMode] = useState<"file" | "link">("file");
+  const [link, setLink] = useState("");
+  const [resolved, setResolved] = useState<ResolvedLink | null>(null);
+  const [episodeIdx, setEpisodeIdx] = useState(0);
+  const [busy, setBusy] = useState("");
 
   useEffect(() => {
     fetch("/api/jobs")
@@ -60,10 +83,67 @@ export default function StudioPage() {
       .catch(() => setJobs([]));
   }, []);
 
+  async function findEpisodes() {
+    setError("");
+    setResolved(null);
+    if (!link.trim()) return setError("Paste a podcast link first.");
+    setBusy("Looking up the link…");
+    try {
+      const res = await fetch("/api/jobs/link/resolve", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url: link }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? "Could not read that link.");
+      setResolved(body);
+      setEpisodeIdx(0);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function submitLink(form: FormData) {
+    const episode = resolved?.episodes[episodeIdx];
+    if (!episode) return setError("Find and choose an episode first.");
+    if (episode.sizeBytes && episode.sizeBytes > MAX_UPLOAD_MB * 1024 * 1024) {
+      return setError(`This episode's audio is ${Math.round(episode.sizeBytes / 1024 / 1024)} MB; the limit is ${MAX_UPLOAD_MB} MB.`);
+    }
+    setBusy("Checking the episode length…");
+    const durationS = episode.durationS ?? (await remoteDuration(episode.audioUrl));
+    if (durationS && durationS > MAX_DURATION_MIN * 60) {
+      setBusy("");
+      return setError(`This episode is ${Math.round(durationS / 60)} minutes; the limit is ${MAX_DURATION_MIN}.`);
+    }
+    setBusy("Downloading the episode… this can take a minute.");
+    try {
+      const res = await fetch("/api/jobs/link", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          audioUrl: episode.audioUrl,
+          title: String(form.get("title") || episode.title),
+          sourceLang: source,
+          targetLang: target,
+          durationS,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `Could not import the episode (${res.status}).`);
+      router.push(`/studio/jobs/${body.id}`);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy("");
+    }
+  }
+
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
     const form = new FormData(e.currentTarget);
+    if (mode === "link") return submitLink(form);
     const file = form.get("file") as File | null;
     if (!file || !file.size) return setError("Choose an audio or video file.");
     if (file.size > MAX_UPLOAD_MB * 1024 * 1024) return setError(`Files must be under ${MAX_UPLOAD_MB} MB.`);
@@ -103,12 +183,63 @@ export default function StudioPage() {
       <main className="mx-auto grid max-w-6xl gap-8 px-4 py-8 lg:grid-cols-[360px_1fr]">
         <section className="h-fit rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
           <h2 className="text-lg font-semibold">New dub</h2>
+          <div className="mt-4 grid grid-cols-2 rounded-lg bg-slate-100 p-1 text-sm" role="tablist">
+            {([["file", "Upload a file"], ["link", "Podcast link"]] as const).map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                role="tab"
+                aria-selected={mode === m}
+                onClick={() => { setMode(m); setError(""); }}
+                className={`rounded-md py-1.5 ${mode === m ? "bg-white font-medium shadow-sm" : "text-slate-600"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <form onSubmit={onSubmit} className="mt-4 space-y-4">
-            <div>
-              <label htmlFor="file" className="text-sm font-medium">Audio or video file</label>
-              <input id="file" name="file" type="file" accept="audio/*,video/*" required className="mt-1 block w-full text-sm" />
-              <p className="mt-1 text-xs text-slate-500">Up to {MAX_UPLOAD_MB} MB and {MAX_DURATION_MIN} minutes.</p>
-            </div>
+            {mode === "file" ? (
+              <div>
+                <label htmlFor="file" className="text-sm font-medium">Audio or video file</label>
+                <input id="file" name="file" type="file" accept="audio/*,video/*" required className="mt-1 block w-full text-sm" />
+                <p className="mt-1 text-xs text-slate-500">Up to {MAX_UPLOAD_MB} MB and {MAX_DURATION_MIN} minutes.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <label htmlFor="link" className="text-sm font-medium">RSS feed, Apple Podcasts or audio link</label>
+                  <div className="mt-1 flex gap-2">
+                    <input
+                      id="link"
+                      type="url"
+                      value={link}
+                      onChange={(e) => { setLink(e.target.value); setResolved(null); }}
+                      placeholder="https://…"
+                      className={input}
+                    />
+                    <button type="button" className={btn.secondary} onClick={findEpisodes} disabled={!!busy}>Find</button>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    YouTube, Xiaoyuzhou and Spotify links can&apos;t be downloaded here; upload the audio file instead.
+                  </p>
+                </div>
+                {resolved && (
+                  <div>
+                    <label htmlFor="episode" className="text-sm font-medium">
+                      Episode{resolved.show ? <span className="font-normal text-slate-500"> · {resolved.show}</span> : null}
+                    </label>
+                    <select id="episode" value={episodeIdx} onChange={(e) => setEpisodeIdx(Number(e.target.value))} className={`mt-1 ${input}`}>
+                      {resolved.episodes.map((ep, i) => (
+                        <option key={i} value={i}>
+                          {ep.title}{ep.durationS ? ` (${formatTime(ep.durationS)})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-xs text-slate-500">Up to {MAX_UPLOAD_MB} MB and {MAX_DURATION_MIN} minutes.</p>
+                  </div>
+                )}
+              </div>
+            )}
             <div>
               <label htmlFor="title" className="text-sm font-medium">Title <span className="font-normal text-slate-500">(optional)</span></label>
               <input id="title" name="title" maxLength={200} className={`mt-1 ${input}`} />
@@ -133,7 +264,11 @@ export default function StudioPage() {
               </div>
             </div>
             {error && <p className="text-sm text-red-600">{error}</p>}
-            {progress !== null ? (
+            {busy ? (
+              <p className="text-sm text-slate-600">{busy}</p>
+            ) : mode === "link" ? (
+              <button type="submit" className={`${btn.primary} w-full`} disabled={!resolved}>Download and start</button>
+            ) : progress !== null ? (
               <div>
                 <div className="h-2 overflow-hidden rounded-full bg-slate-200">
                   <div className="h-full bg-indigo-600 transition-all" style={{ width: `${progress}%` }} />
