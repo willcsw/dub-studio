@@ -1,0 +1,24 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { config } from "@/config/pipeline";
+
+/** Service-role client. Server only: it bypasses row-level security. */
+let client: SupabaseClient | null = null;
+
+export function db(): SupabaseClient {
+  if (client) return client;
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set");
+  client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  return client;
+}
+
+export function bucket() {
+  return db().storage.from(config.storageBucket);
+}
+
+/** Throw on a Supabase error, return data otherwise. */
+export function must<T>(res: { data: T; error: { message: string } | null }): T {
+  if (res.error) throw new Error(res.error.message);
+  return res.data;
+}
