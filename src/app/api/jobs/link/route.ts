@@ -1,3 +1,4 @@
+import { startRunning } from "@/lib/pipeline/engine";
 import { isLanguage } from "@/config/languages";
 import { config } from "@/config/pipeline";
 import { json, readJson, withSession } from "@/lib/api";
@@ -50,6 +51,6 @@ export const POST = withSession(async (request, _ctx, session) => {
     await db().from("dub_jobs").delete().eq("id", job.id);
     throw err;
   }
-  must(await db().from("dub_jobs").update({ status: "running" }).eq("id", job.id));
+  await startRunning(job.id);
   return json({ id: job.id });
 });

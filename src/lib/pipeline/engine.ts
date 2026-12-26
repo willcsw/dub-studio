@@ -5,13 +5,15 @@
  *   3. runs it until it finishes or the time budget is used up,
  *   4. records the result on the step row (the checkpoint) and releases the lease.
  *
- * The browser calls /advance repeatedly while a job is running. If anything
+ * A queue drives it on the server (see runner.ts); startRunning() starts that
+ * chain whenever a job becomes running. If anything
  * fails, the step is marked failed with its error; temporary errors are
  * retried automatically a few times, then the job pauses for a person to
  * press Retry.
  */
 import { STEPS, config, LEASE_MS, WORK_BUDGET_MS, type StepName } from "@/config/pipeline";
 import { PipelineError, errorMessage } from "@/lib/errors";
+import { enqueue } from "@/lib/pipeline/queue";
 import { handlers } from "@/lib/pipeline/steps";
 import type { Job, Step } from "@/lib/pipeline/types";
 import { db, must } from "@/lib/supabase";
@@ -125,13 +127,34 @@ export async function advanceJob(jobId: string): Promise<AdvanceResult> {
 }
 
 /* ------------------------------------------------------------------ */
+/* Starting the server-side chain                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Mark a job running and start a fresh queue chain for it. The new token
+ * retires any chain already running for this job.
+ */
+export async function startRunning(jobId: string, patch: Record<string, unknown> = {}) {
+  const token = crypto.randomUUID();
+  must(await db().from("dub_jobs").update({ ...patch, status: "running", run_token: token }).eq("id", jobId));
+  await enqueue({ jobId, token, seq: 0 });
+}
+
+/** Restart the chain of a job that is already running but stuck. */
+export async function kickJob(jobId: string) {
+  const token = crypto.randomUUID();
+  must(await db().from("dub_jobs").update({ run_token: token }).eq("id", jobId).eq("status", "running"));
+  await enqueue({ jobId, token, seq: 0 });
+}
+
+/* ------------------------------------------------------------------ */
 /* Retry and redo                                                       */
 /* ------------------------------------------------------------------ */
 
 /** Continue a failed step from where it stopped (keeps finished lines). */
 export async function retryStep(jobId: string, step: StepName) {
   await updateStep(jobId, step, { status: "pending", attempts: 0, error: null, next_attempt_at: null });
-  must(await db().from("dub_jobs").update({ status: "running" }).eq("id", jobId));
+  await startRunning(jobId);
 }
 
 /**
@@ -174,7 +197,7 @@ export async function redoFrom(jobId: string, step: StepName) {
       meta: {},
     });
   }
-  must(await db().from("dub_jobs").update({ status: "running", output_path: null }).eq("id", jobId));
+  await startRunning(jobId, { output_path: null });
 }
 
 /** After a person edits a line: re-voice it and rebuild the final track. */
@@ -183,7 +206,5 @@ export async function markLineEdited(jobId: string) {
     await updateStep(jobId, s, { status: "pending", attempts: 0, error: null, next_attempt_at: null });
   }
   const job = must(await db().from("dub_jobs").select("status").eq("id", jobId).single()) as Pick<Job, "status">;
-  if (job.status !== "uploading") {
-    must(await db().from("dub_jobs").update({ status: "running" }).eq("id", jobId));
-  }
+  if (job.status !== "uploading") await startRunning(jobId);
 }

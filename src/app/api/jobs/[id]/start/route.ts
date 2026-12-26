@@ -1,3 +1,4 @@
+import { startRunning } from "@/lib/pipeline/engine";
 import { json, withSession } from "@/lib/api";
 import { bucket, db, must } from "@/lib/supabase";
 
@@ -18,6 +19,6 @@ export const POST = withSession<Ctx>(async (_req, { params }) => {
   if (!uploaded) {
     return json({ error: "The upload didn't arrive. Please try again." }, 409);
   }
-  must(await db().from("dub_jobs").update({ status: "running" }).eq("id", id));
+  await startRunning(id);
   return json({ ok: true });
 });
