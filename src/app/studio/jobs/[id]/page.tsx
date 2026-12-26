@@ -204,17 +204,6 @@ export default function JobPage() {
         {/* Output */}
         <section className="grid gap-4 md:grid-cols-2">
           <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-            <h2 className="font-semibold">Dubbed audio · {tgt.label}</h2>
-            {job.output_path ? (
-              <>
-                <audio controls preload="none" className="mt-3 w-full" src={`/api/jobs/${id}/audio?kind=output&v=${encodeURIComponent(job.updated_at)}`} />
-                <a className={`${btn.secondary} mt-3`} href={`/api/jobs/${id}/audio?kind=output&download=1`}>Download {job.output_path.endsWith(".wav") ? "WAV" : "MP3"}</a>
-              </>
-            ) : (
-              <p className="mt-2 text-sm text-slate-500">Appears here when all steps are done.</p>
-            )}
-          </div>
-          <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
             <h2 className="font-semibold">Original · {src.label}</h2>
             <audio controls preload="none" className="mt-3 w-full" src={`/api/jobs/${id}/audio?kind=original`} />
             <div className="mt-3 flex flex-wrap gap-2 text-sm">
@@ -225,6 +214,17 @@ export default function JobPage() {
               <a className="text-indigo-600 hover:underline" href={exportUrl("txt", "target")}>{tgt.label} TXT</a>
               <a className="text-indigo-600 hover:underline" href={exportUrl("json", "source")}>JSON (both)</a>
             </div>
+          </div>
+          <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+            <h2 className="font-semibold">Dubbed audio · {tgt.label}</h2>
+            {job.output_path ? (
+              <>
+                <audio controls preload="none" className="mt-3 w-full" src={`/api/jobs/${id}/audio?kind=output&v=${encodeURIComponent(job.updated_at)}`} />
+                <a className={`${btn.secondary} mt-3`} href={`/api/jobs/${id}/audio?kind=output&download=1`}>Download {job.output_path.endsWith(".wav") ? "WAV" : "MP3"}</a>
+              </>
+            ) : (
+              <p className="mt-2 text-sm text-slate-500">Appears here when all steps are done.</p>
+            )}
           </div>
         </section>
 
