@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mentionIds, mentionToken, splitBody } from "./mentions";
+import { fromStored, mentionIds, mentionToken, splitBody, toStored } from "./mentions";
 
 test("a mention token round-trips", () => {
   const t = mentionToken({ id: "abc-1", name: "Lena K" });
@@ -19,4 +19,10 @@ test("a body splits into text and mention parts for display", () => {
     { text: "!" },
   ]);
   assert.deepEqual(splitBody("no mentions"), [{ text: "no mentions" }]);
+});
+
+test("the comment box shows @Name; saving turns picked names into tokens", () => {
+  const picked = [{ id: "1", name: "Lena" }, { id: "2", name: "Ivan Petrov" }];
+  assert.equal(toStored("ask @Ivan Petrov and @Lena, not @Bob", picked), "ask @[Ivan Petrov](member:2) and @[Lena](member:1), not @Bob");
+  assert.deepEqual(fromStored("hi @[Lena](member:1)"), { text: "hi @Lena", picked: [{ id: "1", name: "Lena" }] });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { languages } from "@/config/languages";
 import { STEP_LABELS } from "@/config/pipeline";
@@ -33,6 +33,7 @@ function stepSummary(step: Step): string {
 export default function JobPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const focusThreadId = useSearchParams().get("comment");
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -103,7 +104,7 @@ export default function JobPage() {
   return (
     <>
       <Header />
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+      <main className="mx-auto max-w-7xl space-y-6 px-4 py-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <a href="/studio" className="text-sm text-slate-500 hover:text-slate-900">← All jobs</a>
@@ -232,6 +233,7 @@ export default function JobPage() {
           sourceLang={job.source_lang}
           targetLang={job.target_lang}
           segments={segments}
+          focusThreadId={focusThreadId}
           onSaveLine={async (segId, text) => !!(await action(`/segments/${segId}`, { text }, "PATCH"))}
         />
       </main>
