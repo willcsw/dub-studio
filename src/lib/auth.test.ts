@@ -80,3 +80,16 @@ test("an active member's session comes from the database row", async () => {
     role: "member",
   });
 });
+
+test("refuses to sign tokens without a session secret, even with the passcode set", async () => {
+  delete process.env.STUDIO_SESSION_SECRET;
+  process.env.PASSCODE_LOGIN = "1";
+  process.env.STUDIO_PASSCODE = "shared-passcode";
+  await assert.rejects(createToken("m1"), /STUDIO_SESSION_SECRET/);
+  delete process.env.STUDIO_PASSCODE;
+});
+
+test("a malformed cookie reads as signed out instead of crashing", () => {
+  const req = new Request("https://x.test/", { headers: { cookie: `${SESSION_COOKIE}=%E0%A4%A` } });
+  assert.equal(tokenFromRequest(req), undefined);
+});

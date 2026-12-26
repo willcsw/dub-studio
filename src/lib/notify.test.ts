@@ -40,3 +40,7 @@ test("email subject can't carry header line breaks", () => {
   assert.equal(/[\r\n]/.test(e.subject), false);
   assert.match(e.html, /href="https:\/\/dub-studio-zeta\.vercel\.app\/studio\/jobs\/j\?comment=t"/);
 });
+
+test("mentions show the member's real name, not the name written in the token", () => {
+  assert.equal(renderBody("hi @[Alice](member:bob)", new Map([["bob", "Bob"]])), "hi @Bob");
+});

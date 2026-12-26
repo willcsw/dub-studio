@@ -62,3 +62,11 @@ test("a stale multi-line selection that no longer matches is rejected", () => {
   assert.equal(verifyAnchor(texts, order, a, "zzz\nsecond"), null);
   assert.equal(verifyAnchor(texts, order, { startSeg: "b", startOffset: 0, endSeg: "b", endOffset: 4 }, "absent"), null);
 });
+
+test("text typed right before a highlight is not pulled into it", () => {
+  assert.deepEqual(remapRange("abc XYZ", "abc !XYZ", 4, 7), { start: 5, end: 8 });
+});
+
+test("text typed right after a highlight is not pulled into it", () => {
+  assert.deepEqual(remapRange("abc XYZ", "abc XYZ!", 4, 7), { start: 4, end: 7 });
+});

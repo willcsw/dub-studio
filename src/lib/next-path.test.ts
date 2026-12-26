@@ -11,3 +11,9 @@ test("never redirects to another site", () => {
     assert.equal(safeNext(bad), "/studio", String(bad));
   }
 });
+
+test("hidden control characters can't turn a path into another site", () => {
+  for (const bad of ["/\t/evil.com", "/\n/evil.com", "/\r//evil.com", "/%09/evil.com".replace("%09", "\t"), "/\u0000/x"]) {
+    assert.equal(safeNext(bad), "/studio", JSON.stringify(bad));
+  }
+});

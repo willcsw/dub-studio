@@ -27,8 +27,8 @@ function fromB64url(s: string) {
 }
 
 async function key() {
-  let secret = process.env.STUDIO_SESSION_SECRET;
-  if (!secret && legacyEnabled() && process.env.STUDIO_PASSCODE) secret = `session:${process.env.STUDIO_PASSCODE}`;
+  // Never derived from the passcode: anyone who knows it could forge sessions.
+  const secret = process.env.STUDIO_SESSION_SECRET;
   if (!secret) throw new Error("STUDIO_SESSION_SECRET must be set");
   return crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
     "sign",
@@ -92,7 +92,13 @@ export function tokenFromRequest(request: Request): string | undefined {
   const header = request.headers.get("cookie") ?? "";
   for (const part of header.split(";")) {
     const [k, ...v] = part.trim().split("=");
-    if (k === SESSION_COOKIE) return decodeURIComponent(v.join("="));
+    if (k === SESSION_COOKIE) {
+      try {
+        return decodeURIComponent(v.join("="));
+      } catch {
+        return undefined; // malformed cookie: treat as signed out
+      }
+    }
   }
   return undefined;
 }

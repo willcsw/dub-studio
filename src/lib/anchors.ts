@@ -53,6 +53,9 @@ function changedRegion(old: string, next: string) {
  */
 export function remapOffset(old: string, next: string, offset: number, edge: "start" | "end"): number {
   const { p, q } = changedRegion(old, next);
+  const pureInsert = p === old.length - q; // nothing removed, only text added at p
+  // Text typed exactly at a highlight's start goes before it, not into it.
+  if (edge === "start" && pureInsert && offset === p) return offset + (next.length - old.length);
   if (offset <= p) return offset;
   if (offset >= old.length - q) return offset + (next.length - old.length);
   return edge === "start" ? p : next.length - q;

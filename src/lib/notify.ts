@@ -43,11 +43,16 @@ export function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
-/** Comment body as escaped HTML text, mentions shown as @Name. */
-export function renderBody(body: string) {
+/** Comment body as plain text, mentions shown as @Name (the member's real name when known). */
+export function plainBody(body: string, names?: Map<string, string>) {
   return splitBody(body)
-    .map((p) => escapeHtml("text" in p ? p.text : `@${p.mention.name}`))
+    .map((p) => ("text" in p ? p.text : `@${names?.get(p.mention.id) ?? p.mention.name}`))
     .join("");
+}
+
+/** Comment body as escaped HTML text. */
+export function renderBody(body: string, names?: Map<string, string>) {
+  return escapeHtml(plainBody(body, names));
 }
 
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").trim();

@@ -8,5 +8,6 @@ export async function POST(request: Request) {
   const email = normalizeEmail(body.email);
   const code = typeof body.code === "string" ? body.code.replace(/\s/g, "") : "";
   if (!email || !code) return json({ error: "Enter your email and the 6-digit code." }, 400);
-  return signInResponse(await verifySignIn(email, code));
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
+  return signInResponse(await verifySignIn(email, code, ip));
 }

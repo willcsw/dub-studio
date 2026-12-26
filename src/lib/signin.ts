@@ -11,14 +11,16 @@ import type { MemberRow } from "@/lib/auth";
 
 const WINDOW_MS = 15 * 60_000;
 const IP_WINDOW_MS = 60 * 60_000;
-const LIMITS = { emailStarts: 3, ipStarts: 20, emailFails: 5 };
+// Each limit counts the attempt being made (it's recorded before counting).
+const LIMITS = { emailStarts: 3, ipStarts: 20, emailVerifies: 5, ipVerifies: 30 };
 
-type Counts = { emailStarts: number; ipStarts: number; emailFails: number };
+type Counts = { emailStarts: number; ipStarts: number; emailVerifies: number; ipVerifies: number };
 
 export type SignInDeps = {
   member(email: string): Promise<MemberRow | null>;
+  /** Attempts in the windows: per email in 15 min, per IP in 1 hour. */
   countAttempts(email: string, ip: string | null): Promise<Counts>;
-  record(kind: "start" | "verify_fail", email: string, ip: string | null): Promise<void>;
+  record(kind: "start" | "verify", email: string, ip: string | null): Promise<void>;
   sendOtp(email: string): Promise<void>;
   /** Returns the auth user (id = member id) when the code or link is valid. */
   verifyOtp(input: { email: string; code: string } | { tokenHash: string }): Promise<{ id: string; email: string } | null>;
@@ -36,30 +38,40 @@ export function cleanName(s: unknown): string | null {
   return n || null;
 }
 
-export function isThrottled(counts: Counts, kind: "start" | "verify"): boolean {
-  if (kind === "start") return counts.emailStarts >= LIMITS.emailStarts || counts.ipStarts >= LIMITS.ipStarts;
-  return counts.emailFails >= LIMITS.emailFails;
+export function isThrottled(c: Counts, kind: "start" | "verify"): boolean {
+  if (kind === "start") return c.emailStarts > LIMITS.emailStarts || c.ipStarts > LIMITS.ipStarts;
+  return c.emailVerifies > LIMITS.emailVerifies || c.ipVerifies > LIMITS.ipVerifies;
 }
 
 const active = (m: MemberRow | null): m is MemberRow => !!m && !m.removed_at;
 
+/*
+ * Every attempt is recorded first and then counted, so simultaneous requests
+ * can't all slip under a limit before any of them is written down.
+ */
+
 export async function startSignIn(email: string, ip: string | null, deps: SignInDeps = liveDeps()): Promise<void> {
+  await deps.record("start", email, ip);
   if (isThrottled(await deps.countAttempts(email, ip), "start")) return;
   if (!active(await deps.member(email))) return;
-  await deps.record("start", email, ip);
   await deps.sendOtp(email);
 }
 
 type VerifyResult = { memberId: string } | { error: "invalid" | "locked" };
 
-export async function verifySignIn(email: string, code: string, deps: SignInDeps = liveDeps()): Promise<VerifyResult> {
-  if (isThrottled(await deps.countAttempts(email, null), "verify")) return { error: "locked" };
-  const user = /^\d{6}$/.test(code) ? await deps.verifyOtp({ email, code }) : null;
-  const member = user ? await deps.member(user.email) : null;
-  if (!user || !active(member) || member.id !== user.id) {
-    await deps.record("verify_fail", email, null);
-    return { error: "invalid" };
-  }
+export async function verifySignIn(
+  email: string,
+  code: string,
+  ip: string | null,
+  deps: SignInDeps = liveDeps(),
+): Promise<VerifyResult> {
+  await deps.record("verify", email, ip);
+  if (isThrottled(await deps.countAttempts(email, ip), "verify")) return { error: "locked" };
+  // Only invited people's codes go to Supabase, whose limits all users share.
+  const member = await deps.member(email);
+  if (!active(member) || !/^\d{6}$/.test(code)) return { error: "invalid" };
+  const user = await deps.verifyOtp({ email, code });
+  if (!user || user.id !== member.id) return { error: "invalid" };
   return { memberId: member.id };
 }
 
@@ -94,12 +106,13 @@ function liveDeps(): SignInDeps {
         if (error) throw new Error(error.message);
         return count ?? 0;
       };
-      const [emailStarts, ipStarts, emailFails] = await Promise.all([
+      const [emailStarts, ipStarts, emailVerifies, ipVerifies] = await Promise.all([
         count("start", "email", email, WINDOW_MS),
         ip ? count("start", "ip", ip, IP_WINDOW_MS) : Promise.resolve(0),
-        count("verify_fail", "email", email, WINDOW_MS),
+        count("verify", "email", email, WINDOW_MS),
+        ip ? count("verify", "ip", ip, IP_WINDOW_MS) : Promise.resolve(0),
       ]);
-      return { emailStarts, ipStarts, emailFails };
+      return { emailStarts, ipStarts, emailVerifies, ipVerifies };
     },
     async record(kind, email, ip) {
       const { db, must } = await import("@/lib/supabase");
