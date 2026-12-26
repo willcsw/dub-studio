@@ -18,6 +18,14 @@
           "topic": "dub-advance"
         }
       ]
+    },
+    "src/app/api/queues/notify/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "dub-notify"
+        }
+      ]
     }
   },
   "schedules": {
