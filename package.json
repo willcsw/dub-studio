@@ -6,11 +6,13 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsx --test $(find src -name '*.test.ts')"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
     "@supabase/supabase-js": "^2.120.0",
+    "@vercel/queue": "^0.12.1",
     "@vercel/schedules": "^0.1.0",
     "fast-xml-parser": "^5.12.1",
     "next": "16.5.0",
@@ -25,6 +27,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.16",
     "typescript": "^5"
   }
 }
