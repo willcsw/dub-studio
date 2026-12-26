@@ -43,6 +43,7 @@ export const POST = withSession(async (request, _ctx, session) => {
   const job = await createJob({
     title,
     createdBy: session.name,
+    ownerId: session.memberId,
     sourceLang: body.sourceLang,
     targetLang: body.targetLang,
     fileName,

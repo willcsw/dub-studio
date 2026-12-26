@@ -6,6 +6,7 @@ import { db, must } from "@/lib/supabase";
 export async function createJob(opts: {
   title: string;
   createdBy: string;
+  ownerId: string | null;
   sourceLang: LanguageCode;
   targetLang: LanguageCode;
   fileName: string;
@@ -20,6 +21,7 @@ export async function createJob(opts: {
       .insert({
         title: opts.title,
         created_by: opts.createdBy,
+        owner_id: opts.ownerId,
         source_lang: opts.sourceLang,
         target_lang: opts.targetLang,
         original_name: opts.fileName,
