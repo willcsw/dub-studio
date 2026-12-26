@@ -1,16 +1,15 @@
 "use client";
 
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { languages } from "@/config/languages";
 import { STEP_LABELS } from "@/config/pipeline";
 import { Header, JobBadge, StepDot, btn, formatTime } from "@/components/ui";
+import { TranscriptDoc } from "./TranscriptDoc";
 import type { Glossary, Job, SegmentRow, Step } from "@/lib/pipeline/types";
 
 type Data = { job: Job; steps: Step[]; segments: SegmentRow[] };
-type Filter = "all" | "flagged" | "fixed" | "long" | "edited";
 
-const num = (v: unknown) => Number(v ?? 0);
 
 function stepSummary(step: Step): string {
   const m = step.meta as Record<string, number | string | undefined>;
@@ -30,9 +29,6 @@ function stepSummary(step: Step): string {
   }
 }
 
-function isLong(s: SegmentRow) {
-  return s.tts_status === "done" && num(s.tts_duration_s) > num(s.end_s) - num(s.start_s) + 0.3;
-}
 
 export default function JobPage() {
   const { id } = useParams<{ id: string }>();
@@ -40,10 +36,6 @@ export default function JobPage() {
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
-  const [playing, setPlaying] = useState<number | null>(null);
-  const audio = useRef<HTMLAudioElement | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/jobs/${id}`);
@@ -99,36 +91,10 @@ export default function JobPage() {
     return out;
   }
 
-  function play(idx: number) {
-    if (!audio.current) audio.current = new Audio();
-    const a = audio.current;
-    if (playing === idx) {
-      a.pause();
-      setPlaying(null);
-      return;
-    }
-    a.src = `/api/jobs/${id}/audio?line=${idx}`;
-    a.onended = () => setPlaying(null);
-    a.play().then(() => setPlaying(idx)).catch(() => setPlaying(null));
-  }
-
   if (loadError) return <><Header /><p className="mx-auto max-w-6xl px-4 py-8 text-red-600">{loadError}</p></>;
   if (!data) return <><Header /><p className="mx-auto max-w-6xl px-4 py-8 text-slate-500">Loading…</p></>;
 
   const { job, steps, segments } = data;
-  const counts = {
-    flagged: segments.filter((s) => s.review_status === "flagged").length,
-    fixed: segments.filter((s) => s.review_status === "fixed").length,
-    long: segments.filter(isLong).length,
-    edited: segments.filter((s) => s.human_edited).length,
-  };
-  const shown = segments.filter((s) =>
-    filter === "flagged" ? s.review_status === "flagged"
-    : filter === "fixed" ? s.review_status === "fixed"
-    : filter === "long" ? isLong(s)
-    : filter === "edited" ? s.human_edited
-    : true,
-  );
   const exportUrl = (format: string, lang: string) => `/api/jobs/${id}/export?format=${format}&lang=${lang}`;
   const src = languages[job.source_lang];
   const tgt = languages[job.target_lang];
@@ -261,94 +227,13 @@ export default function JobPage() {
           </div>
         </section>
 
-        {/* Lines */}
-        <section className="rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
-            <h2 className="font-semibold">Lines ({segments.length})</h2>
-            <div className="flex flex-wrap gap-1 text-sm">
-              {([
-                ["all", "All"],
-                ["flagged", `Flagged (${counts.flagged})`],
-                ["fixed", `AI-fixed (${counts.fixed})`],
-                ["long", `Too long (${counts.long})`],
-                ["edited", `Edited (${counts.edited})`],
-              ] as [Filter, string][]).map(([f, label]) => (
-                <button key={f} onClick={() => setFilter(f)} className={`rounded-full px-3 py-1 ${filter === f ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          {segments.length === 0 ? (
-            <p className="px-5 py-8 text-center text-slate-500">The transcript appears here after the first step.</p>
-          ) : (
-            <ul className="divide-y divide-slate-100">
-              {shown.map((s) => {
-                const target = s.final_text ?? s.draft_text;
-                return (
-                  <li key={s.id} className="grid gap-3 px-5 py-4 md:grid-cols-[90px_1fr_1fr_auto]">
-                    <div className="font-mono text-xs text-slate-500">
-                      #{s.idx + 1}
-                      <br />
-                      {formatTime(s.start_s)}
-                      <br />
-                      {(num(s.end_s) - num(s.start_s)).toFixed(1)}s
-                    </div>
-                    <p className="text-slate-700" lang={job.source_lang}>{s.source_text}</p>
-                    <div lang={job.target_lang}>
-                      {editing?.id === s.id ? (
-                        <div className="space-y-2">
-                          <textarea
-                            value={editing.text}
-                            onChange={(e) => setEditing({ id: s.id, text: e.target.value })}
-                            rows={3}
-                            className="w-full rounded-lg p-2 ring-1 ring-slate-300 focus:ring-2 focus:ring-indigo-600 focus:outline-none"
-                          />
-                          <div className="flex gap-2">
-                            <button
-                              className={btn.primary}
-                              onClick={async () => {
-                                const ok = await action(`/segments/${s.id}`, { text: editing.text }, "PATCH");
-                                if (ok) setEditing(null);
-                              }}
-                            >
-                              Save & re-voice
-                            </button>
-                            <button className={btn.secondary} onClick={() => setEditing(null)}>Cancel</button>
-                          </div>
-                        </div>
-                      ) : (
-                        <p className={target === null ? "text-slate-400" : ""}>{target ?? "Not translated yet"}</p>
-                      )}
-                      <div className="mt-1 flex flex-wrap gap-2 text-xs">
-                        {s.review_status === "flagged" && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">Flagged</span>}
-                        {s.review_status === "fixed" && <span className="rounded bg-sky-100 px-1.5 py-0.5 text-sky-800">AI-fixed</span>}
-                        {s.human_edited && <span className="rounded bg-violet-100 px-1.5 py-0.5 text-violet-800">Edited</span>}
-                        {isLong(s) && <span className="rounded bg-red-100 px-1.5 py-0.5 text-red-800">Runs {(num(s.tts_duration_s) - (num(s.end_s) - num(s.start_s))).toFixed(1)}s long</span>}
-                        {s.tts_speed && num(s.tts_speed) > 1 && <span className="text-slate-500">spoken at {num(s.tts_speed)}×</span>}
-                      </div>
-                      {s.review_note && <p className="mt-1 text-xs text-slate-500">{s.review_note}</p>}
-                      {s.review_status === "fixed" && s.draft_text && s.draft_text !== s.final_text && (
-                        <details className="mt-1 text-xs text-slate-500">
-                          <summary className="cursor-pointer">First draft</summary>
-                          <p className="mt-1">{s.draft_text}</p>
-                        </details>
-                      )}
-                    </div>
-                    <div className="flex items-start gap-2 md:flex-col">
-                      {s.tts_status === "done" && (
-                        <button className={btn.secondary} onClick={() => play(s.idx)}>{playing === s.idx ? "■ Stop" : "▶ Play"}</button>
-                      )}
-                      {target !== null && editing?.id !== s.id && (
-                        <button className={btn.secondary} onClick={() => setEditing({ id: s.id, text: target })}>Edit</button>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+        <TranscriptDoc
+          jobId={id}
+          sourceLang={job.source_lang}
+          targetLang={job.target_lang}
+          segments={segments}
+          onSaveLine={async (segId, text) => !!(await action(`/segments/${segId}`, { text }, "PATCH"))}
+        />
       </main>
     </>
   );
