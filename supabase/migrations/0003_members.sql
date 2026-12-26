@@ -24,3 +24,8 @@ create index if not exists dub_auth_attempts_ip on public.dub_auth_attempts (ip,
 alter table public.dub_auth_attempts enable row level security;
 
 alter table public.dub_jobs add column if not exists owner_id uuid references public.dub_members (id);
+
+-- Tables created through the SQL API don't inherit the usual grants; the
+-- server uses the service_role.
+grant all on public.dub_members, public.dub_auth_attempts to service_role;
+grant usage, select on sequence public.dub_auth_attempts_id_seq to service_role;
