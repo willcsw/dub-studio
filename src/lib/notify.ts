@@ -59,7 +59,15 @@ const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
 
 export function emailFor(
   e: NotifyEvent,
-  ctx: { actorName: string; jobTitle: string; quote: string; body: string | null; recipientMentioned: boolean },
+  ctx: {
+    actorName: string;
+    jobTitle: string;
+    quote: string;
+    body: string | null;
+    recipientMentioned: boolean;
+    /** Current member names, so a mention always shows who is really notified. */
+    names?: Map<string, string>;
+  },
 ) {
   const who = oneLine(ctx.actorName);
   const title = oneLine(ctx.jobTitle);
@@ -75,11 +83,11 @@ export function emailFor(
   const html = `<div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0f172a">
 <p style="margin:0 0 12px"><strong>${escapeHtml(who)}</strong> ${escapeHtml(verb)} on <strong>${escapeHtml(title)}</strong></p>
 <blockquote style="margin:0 0 12px;padding:8px 12px;border-left:3px solid #facc15;background:#fefce8;color:#6b21a8">${escapeHtml(ctx.quote)}</blockquote>
-${ctx.body ? `<p style="margin:0 0 20px;white-space:pre-wrap">${renderBody(ctx.body)}</p>` : ""}
+${ctx.body ? `<p style="margin:0 0 20px;white-space:pre-wrap">${renderBody(ctx.body, ctx.names)}</p>` : ""}
 <p style="margin:0 0 24px"><a href="${link}" style="background:#4f46e5;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Open comment</a></p>
 <p style="color:#64748b;font-size:12px;margin:0">You get this because you're part of this discussion in Dub Studio.</p>
 </div>`;
-  const text = `${who} ${verb} on "${title}"\n\n"${ctx.quote}"\n\n${ctx.body ? splitBody(ctx.body).map((p) => ("text" in p ? p.text : `@${p.mention.name}`)).join("") + "\n\n" : ""}Open comment: ${link}\n`;
+  const text = `${who} ${verb} on "${title}"\n\n"${ctx.quote}"\n\n${ctx.body ? plainBody(ctx.body, ctx.names) + "\n\n" : ""}Open comment: ${link}\n`;
   return { subject, html, text };
 }
 
@@ -127,14 +135,21 @@ export async function deliver(e: NotifyEvent) {
   const actorName = byId.get(e.actorId)?.name ?? "Someone";
   const dayStart = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z").toISOString();
 
+  const names = new Map(members.map((m) => [m.id, m.name]));
   for (const memberId of to) {
+    // Claim the send first: the unique key stops a redelivered event from
+    // emailing twice, and counting after claiming keeps the daily cap exact.
+    const { error: claim } = await db().from("dub_email_log").insert({ event_id: e.id, to_member: memberId });
+    if (claim) {
+      if (claim.code === "23505") continue; // already sent for this event
+      throw new Error(claim.message);
+    }
     const { count } = await db().from("dub_email_log").select("id", { count: "exact", head: true }).gte("created_at", dayStart);
-    if ((count ?? 0) >= DAILY_CAP) {
+    if ((count ?? 0) > DAILY_CAP) {
+      await db().from("dub_email_log").delete().eq("event_id", e.id).eq("to_member", memberId);
       console.warn(`[notify] daily cap ${DAILY_CAP} reached; skipping`);
       return;
     }
-    const { error: dup } = await db().from("dub_email_log").insert({ event_id: e.id, to_member: memberId });
-    if (dup) continue; // already sent for this event (redelivery)
     const m = byId.get(memberId)!;
     const mail = emailFor(e, {
       actorName,
@@ -142,6 +157,7 @@ export async function deliver(e: NotifyEvent) {
       quote: thread.quote || thread.original_quote,
       body,
       recipientMentioned: e.mentions.includes(memberId),
+      names,
     });
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",

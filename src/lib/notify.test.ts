@@ -44,3 +44,12 @@ test("email subject can't carry header line breaks", () => {
 test("mentions show the member's real name, not the name written in the token", () => {
   assert.equal(renderBody("hi @[Alice](member:bob)", new Map([["bob", "Bob"]])), "hi @Bob");
 });
+
+test("emails show mentioned members by their real names", () => {
+  const e = emailFor(
+    { id: "e1", kind: "thread", jobId: "j", threadId: "t", actorId: "lena", mentions: ["bob"] },
+    { actorName: "Lena", jobTitle: "Job", quote: "q", body: "hey @[Alice](member:bob)", recipientMentioned: true, names: new Map([["bob", "Bob"]]) },
+  );
+  assert.match(e.html, /hey @Bob/);
+  assert.match(e.text, /hey @Bob/);
+});

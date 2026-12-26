@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { quoteOf, remapOffset, remapRange, verifyAnchor, type Anchor } from "./anchors";
+import { anchorCovers, quoteOf, remapOffset, remapRange, verifyAnchor, type Anchor } from "./anchors";
 
 test("typing before the range shifts it", () => {
   assert.deepEqual(remapRange("abc XYZ", "ab-c XYZ", 4, 7), { start: 5, end: 8 });
@@ -69,4 +69,14 @@ test("text typed right before a highlight is not pulled into it", () => {
 
 test("text typed right after a highlight is not pulled into it", () => {
   assert.deepEqual(remapRange("abc XYZ", "abc XYZ!", 4, 7), { start: 4, end: 7 });
+});
+
+test("a multi-line highlight covers its middle lines too", () => {
+  const order = ["a", "b", "c", "d"];
+  const a: Anchor = { startSeg: "a", startOffset: 1, endSeg: "c", endOffset: 2 };
+  assert.equal(anchorCovers(order, a, "b"), true);
+  assert.equal(anchorCovers(order, a, "a"), true);
+  assert.equal(anchorCovers(order, a, "c"), true);
+  assert.equal(anchorCovers(order, a, "d"), false);
+  assert.equal(anchorCovers(order, a, "zz"), false);
 });

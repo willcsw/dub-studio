@@ -340,7 +340,9 @@ Only change lines that need it. Return every line you were given, by id.${glossa
       const written = must(
         await db().from("dub_segments").update(update).eq("id", s.id).eq("human_edited", false).select("id"),
       ) as unknown[];
-      if (written.length && text !== s.draft_text) await remapSegment(s.id, s.draft_text, text);
+      if (written.length && text !== s.draft_text) {
+        await remapSegment(s.id, s.draft_text, text).catch((err) => console.error(`[review] remap ${s.id}:`, err));
+      }
       Object.assign(s, update);
       if (r.verdict === "fixed") fixed++;
       if (r.verdict === "flagged") flagged++;

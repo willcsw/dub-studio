@@ -67,3 +67,11 @@ export function remapRange(old: string, next: string, start: number, end: number
   const e = remapOffset(old, next, end, "end");
   return s < e ? { start: s, end: e } : null;
 }
+
+/** Does the anchor include this line (first, last, or any line between)? */
+export function anchorCovers(order: string[], a: Anchor, segId: string): boolean {
+  const i = order.indexOf(a.startSeg);
+  const j = order.indexOf(a.endSeg);
+  const k = order.indexOf(segId);
+  return i >= 0 && k >= i && k <= j;
+}

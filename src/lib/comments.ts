@@ -2,10 +2,11 @@
  * Comment threads on a job's transcript (Google-Docs style). Server only:
  * all access goes through the service-role client in API routes.
  */
-import { quoteOf, remapOffset, verifyAnchor, type Anchor } from "@/lib/anchors";
+import { anchorCovers, quoteOf, remapOffset, verifyAnchor, type Anchor } from "@/lib/anchors";
 import type { Session } from "@/lib/auth";
 import { mentionIds } from "@/lib/mentions";
 import { enqueueNotify } from "@/lib/notify";
+import { chunk, fetchAllPages } from "@/lib/pages";
 import { db, must } from "@/lib/supabase";
 
 export type Side = "source" | "target";
@@ -102,22 +103,37 @@ async function threadRow(threadId: string) {
 /* ------------------------------------------------------------------ */
 
 export async function listThreads(jobId: string, memberId: string | null): Promise<ThreadDTO[]> {
-  const threads = must(
-    await db().from("dub_comment_threads").select("*").eq("job_id", jobId).order("created_at"),
-  ) as ThreadRow[];
+  const threads = await fetchAllPages(async (from, to) =>
+    must(await db().from("dub_comment_threads").select("*").eq("job_id", jobId).order("created_at").order("id").range(from, to)) as ThreadRow[],
+  );
   if (!threads.length) return [];
   const ids = threads.map((t) => t.id);
+  // Chunked and paged: long .in() lists overflow the URL, and Supabase
+  // returns at most 1000 rows per request.
   const [comments, members, reads] = await Promise.all([
-    db().from("dub_comments").select("*").in("thread_id", ids).order("created_at"),
+    Promise.all(
+      chunk(ids, 100).map((part) =>
+        fetchAllPages(async (from, to) =>
+          must(await db().from("dub_comments").select("*").in("thread_id", part).order("created_at").order("id").range(from, to)) as CommentRow[],
+        ),
+      ),
+    ).then((parts) => parts.flat().sort((a, b) => a.created_at.localeCompare(b.created_at))),
     db().from("dub_members").select("id, name"),
     memberId
-      ? db().from("dub_thread_reads").select("thread_id, read_at").eq("member_id", memberId).in("thread_id", ids)
-      : Promise.resolve({ data: [], error: null }),
+      ? Promise.all(
+          chunk(ids, 100).map(async (part) =>
+            must(await db().from("dub_thread_reads").select("thread_id, read_at").eq("member_id", memberId).in("thread_id", part)) as {
+              thread_id: string;
+              read_at: string;
+            }[],
+          ),
+        ).then((parts) => parts.flat())
+      : Promise.resolve([]),
   ]);
   const names = new Map((must(members) as { id: string; name: string }[]).map((m) => [m.id, m.name]));
-  const readAt = new Map((must(reads) as { thread_id: string; read_at: string }[]).map((r) => [r.thread_id, r.read_at]));
+  const readAt = new Map(reads.map((r) => [r.thread_id, r.read_at]));
   const byThread = new Map<string, CommentRow[]>();
-  for (const c of must(comments) as CommentRow[]) {
+  for (const c of comments) {
     byThread.set(c.thread_id, [...(byThread.get(c.thread_id) ?? []), c]);
   }
 
@@ -283,29 +299,33 @@ export async function threadJob(threadId: string) {
  */
 export async function remapSegment(segmentId: string, oldText: string | null, newText: string | null) {
   if ((oldText ?? "") === (newText ?? "")) return;
-  const threads = must(
-    await db()
-      .from("dub_comment_threads")
-      .select("*")
-      .eq("side", "target")
-      .eq("anchor_lost", false)
-      .or(`start_segment_id.eq.${segmentId},end_segment_id.eq.${segmentId}`),
+  const seg = must(await db().from("dub_segments").select("job_id").eq("id", segmentId).maybeSingle()) as { job_id: string } | null;
+  if (!seg) return;
+  const candidates = must(
+    await db().from("dub_comment_threads").select("*").eq("job_id", seg.job_id).eq("side", "target").eq("anchor_lost", false),
   ) as ThreadRow[];
-  if (!threads.length) return;
-  const { texts, order } = await columnTexts(threads[0].job_id, "target");
+  if (!candidates.length) return;
+  const { texts, order } = await columnTexts(seg.job_id, "target");
   const old = oldText ?? "";
   const next = newText ?? "";
 
-  for (const t of threads) {
-    const startOffset = t.start_segment_id === segmentId ? remapOffset(old, next, t.start_offset, "start") : t.start_offset;
-    const endOffset = t.end_segment_id === segmentId ? remapOffset(old, next, t.end_offset, "end") : t.end_offset;
-    const anchor = { startSeg: t.start_segment_id!, startOffset, endSeg: t.end_segment_id!, endOffset };
+  for (const t of candidates) {
+    if (!t.start_segment_id || !t.end_segment_id) continue;
+    const anchor: Anchor = { startSeg: t.start_segment_id, startOffset: t.start_offset, endSeg: t.end_segment_id, endOffset: t.end_offset };
+    // Lines in the middle of a multi-line highlight only change its quote.
+    if (!anchorCovers(order, anchor, segmentId)) continue;
+    if (t.start_segment_id === segmentId) anchor.startOffset = remapOffset(old, next, t.start_offset, "start");
+    if (t.end_segment_id === segmentId) anchor.endOffset = remapOffset(old, next, t.end_offset, "end");
     const quote = quoteOf(texts, order, anchor);
     const lost = !quote || !quote.replace(/\n/g, "").trim();
     must(
       await db()
         .from("dub_comment_threads")
-        .update(lost ? { anchor_lost: true, updated_at: now() } : { start_offset: startOffset, end_offset: endOffset, quote, updated_at: now() })
+        .update(
+          lost
+            ? { anchor_lost: true, updated_at: now() }
+            : { start_offset: anchor.startOffset, end_offset: anchor.endOffset, quote, updated_at: now() },
+        )
         .eq("id", t.id),
     );
   }

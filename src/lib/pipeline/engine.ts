@@ -179,17 +179,30 @@ export async function redoFrom(jobId: string, step: StepName) {
     );
   } else if (step === "review") {
     // Lines fall back from the reviewed text to the draft until review reruns.
+    // Each line is reset only if it still holds what was read, so a person
+    // editing at the same moment isn't overwritten and highlights move once.
     const reviewed = must(
       await seg().select("id, draft_text, final_text").eq("job_id", jobId).eq("human_edited", false).not("final_text", "is", null),
-    ) as { id: string; draft_text: string | null; final_text: string | null }[];
+    ) as { id: string; draft_text: string | null; final_text: string }[];
+    for (const r of reviewed) {
+      const reset = must(
+        await seg()
+          .update({ final_text: null, review_status: null, review_note: null, ...clearTts })
+          .eq("id", r.id)
+          .eq("human_edited", false)
+          .eq("final_text", r.final_text)
+          .select("id"),
+      ) as unknown[];
+      if (reset.length) await remapSegment(r.id, r.final_text, r.draft_text).catch((err) => console.error(`[redo] remap ${r.id}:`, err));
+    }
     must(
       await seg()
-        .update({ final_text: null, review_status: null, review_note: null, ...clearTts })
+        .update({ review_status: null, review_note: null, ...clearTts })
         .eq("job_id", jobId)
-        .eq("human_edited", false),
+        .eq("human_edited", false)
+        .is("final_text", null),
     );
     must(await seg().update(clearTts).eq("job_id", jobId).eq("human_edited", true));
-    for (const r of reviewed) await remapSegment(r.id, r.final_text, r.draft_text);
   } else if (step === "synthesize") {
     must(await seg().update(clearTts).eq("job_id", jobId));
   }
