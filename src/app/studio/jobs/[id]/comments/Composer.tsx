@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { fromStored, toStored } from "@/lib/mentions";
 import type { MemberLite } from "./useComments";
 
@@ -23,6 +23,16 @@ export function Composer(props: {
   const [query, setQuery] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const caret = useRef<number | null>(null);
+
+  // Put the cursor after an inserted @mention as soon as React has updated
+  // the box, before any further keystrokes arrive.
+  useLayoutEffect(() => {
+    if (caret.current === null || !box.current) return;
+    box.current.focus();
+    box.current.setSelectionRange(caret.current, caret.current);
+    caret.current = null;
+  });
 
   const matches =
     query === null ? [] : props.members.filter((m) => m.name.toLowerCase().includes(query.toLowerCase())).slice(0, 6);
@@ -35,16 +45,13 @@ export function Composer(props: {
 
   function pick(m: MemberLite) {
     const el = box.current!;
-    const caret = el.selectionStart;
-    const before = text.slice(0, caret).replace(/@([^\s@]{0,30})$/, `@${m.name} `);
-    const next = before + text.slice(caret);
+    const at = el.selectionStart;
+    const before = text.slice(0, at).replace(/@([^\s@]{0,30})$/, `@${m.name} `);
+    const next = before + text.slice(at);
     setText(next);
     setPicked((p) => (p.some((x) => x.id === m.id) ? p : [...p, { id: m.id, name: m.name }]));
     setQuery(null);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(before.length, before.length);
-    });
+    caret.current = before.length;
   }
 
   async function submit() {

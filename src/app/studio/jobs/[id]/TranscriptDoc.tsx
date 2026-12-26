@@ -332,7 +332,7 @@ export function TranscriptDoc(props: {
       ) : (
         <div
           ref={wrapRef}
-          className="relative px-3 pb-6 sm:px-6 min-[1000px]:pr-[316px]"
+          className="relative px-3 pb-6 sm:px-6 min-[1000px]:pr-[316px]!"
           onMouseUp={onSelectionEnd}
           onKeyUp={onSelectionEnd}
           onTouchEnd={() => setTimeout(onSelectionEnd, 0)}
