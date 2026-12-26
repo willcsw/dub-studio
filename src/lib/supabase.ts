@@ -13,6 +13,17 @@ export function db(): SupabaseClient {
   return client;
 }
 
+/**
+ * A new anon-key client for Supabase Auth sign-in calls. One per call, never
+ * shared, never stored: see signin.ts for why this must not be db().
+ */
+export function authClient(): SupabaseClient {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_ANON_KEY;
+  if (!url || !key) throw new Error("SUPABASE_URL and SUPABASE_ANON_KEY must be set");
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+}
+
 export function bucket() {
   return db().storage.from(config.storageBucket);
 }
