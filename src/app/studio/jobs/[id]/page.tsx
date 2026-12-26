@@ -10,7 +10,6 @@ import type { Glossary, Job, SegmentRow, Step } from "@/lib/pipeline/types";
 type Data = { job: Job; steps: Step[]; segments: SegmentRow[] };
 type Filter = "all" | "flagged" | "fixed" | "long" | "edited";
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const num = (v: unknown) => Number(v ?? 0);
 
 function stepSummary(step: Step): string {
@@ -41,11 +40,9 @@ export default function JobPage() {
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
-  const [working, setWorking] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [playing, setPlaying] = useState<number | null>(null);
-  const runner = useRef(false);
   const audio = useRef<HTMLAudioElement | null>(null);
 
   const load = useCallback(async () => {
@@ -57,33 +54,6 @@ export default function JobPage() {
     return body as Data;
   }, [id, router]);
 
-  // Drive the pipeline while this page is open and the job is running.
-  const run = useCallback(async () => {
-    if (runner.current) return;
-    runner.current = true;
-    setWorking(true);
-    try {
-      for (;;) {
-        const res = await fetch(`/api/jobs/${id}/advance`, { method: "POST" });
-        const r = await res.json().catch(() => ({ state: "error" }));
-        await load();
-        if (!res.ok) {
-          setActionError(r.error ?? `Server error (${res.status}). Retrying in 10 seconds…`);
-          await sleep(10_000);
-          continue;
-        }
-        setActionError("");
-        if (r.state === "idle") break;
-        if (r.state === "failed" && !r.willRetry) break;
-        if (r.state === "busy" || r.state === "waiting") await sleep(Math.min(r.waitMs ?? 5000, 30_000));
-        if (r.state === "failed" && r.willRetry) await sleep(2000);
-      }
-    } finally {
-      runner.current = false;
-      setWorking(false);
-    }
-  }, [id, load]);
-
   useEffect(() => {
     let cancelled = false;
     fetch(`/api/jobs/${id}`)
@@ -93,13 +63,25 @@ export default function JobPage() {
         if (res.status === 401) return router.push("/login");
         if (!res.ok) return setLoadError(body.error ?? "Could not load the job.");
         setData(body);
-        if (body.job?.status === "running") void run();
       })
       .catch(() => !cancelled && setLoadError("Could not load the job."));
     return () => {
       cancelled = true;
     };
-  }, [id, run, router]);
+  }, [id, router]);
+
+  // The job runs on the server; while it's running, keep this view fresh.
+  const running = data?.job.status === "running";
+  useEffect(() => {
+    if (!running) return;
+    const refresh = () => document.visibilityState === "visible" && void load();
+    const timer = setInterval(refresh, 4000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [running, load]);
 
   async function action(path: string, body?: unknown, method = "POST") {
     setActionError("");
@@ -113,8 +95,7 @@ export default function JobPage() {
       setActionError(out.error ?? "Something went wrong.");
       return null;
     }
-    const d = await load();
-    if (d?.job.status === "running") run();
+    await load();
     return out;
   }
 
@@ -184,7 +165,7 @@ export default function JobPage() {
 
         {job.status === "running" && (
           <p className="rounded-lg bg-blue-50 px-4 py-3 text-sm text-blue-900">
-            {working ? "Working…" : "Waiting…"} Keep this page open: processing only runs while a page for this job is open. You can close it and come back later to continue from where it stopped.
+            Working… This keeps running on the server, so you can close this page and come back later.
           </p>
         )}
         {actionError && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{actionError}</p>}

@@ -45,12 +45,21 @@ npm run dev
 
 ## How it runs
 
-Processing is driven by the job page: while it is open, the browser calls
-`POST /api/jobs/:id/advance` repeatedly. Each call works for up to four
-minutes (inside Vercel's 300-second limit), saves its progress, and returns.
-If you close the page, the job simply waits and continues from the same point
-when someone opens it again. A short lock (`lease_until`) stops two open tabs
-from working on the same job at once.
+Jobs run on the server, so no page has to stay open. Starting a job (upload,
+podcast link, Retry, Redo, editing a line) puts a message on the Vercel queue
+topic `dub-advance`. Its consumer (`/api/queues/advance`) runs one chunk of
+work, up to four minutes inside Vercel's 300-second limit, saves progress, and
+queues the next message: right away, after a wait (rate limits, retries), or
+not at all once the job is done or needs a person.
+
+- **One chain per job:** each start writes a new `run_token` on the job;
+  messages carrying an older token are dropped. A short lock (`lease_until`)
+  still stops two chunks running at once.
+- **Failures:** a crashed chunk is redelivered with backoff, up to 5 times. The
+  daily `keepalive` schedule restarts any job that has been `running` for 15+
+  minutes without progress.
+- **The job page** just refreshes every few seconds while a job runs.
+  `POST /api/jobs/:id/advance` still runs one chunk by hand if ever needed.
 
 ## Data model
 
