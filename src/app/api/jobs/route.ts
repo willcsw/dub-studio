@@ -5,7 +5,7 @@ import { createJob } from "@/lib/jobs";
 import { bucket, db, must } from "@/lib/supabase";
 
 /** List recent jobs. */
-export const GET = withSession(async (_req, _ctx, session) => {
+export const GET = withSession(async () => {
   const jobs = must(
     await db()
       .from("dub_jobs")
@@ -14,7 +14,7 @@ export const GET = withSession(async (_req, _ctx, session) => {
       .order("created_at", { ascending: false })
       .limit(100),
   );
-  return json({ jobs, me: session.name });
+  return json({ jobs });
 });
 
 const MAX_UPLOAD_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB ?? 50);

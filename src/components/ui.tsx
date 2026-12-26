@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import type { JobStatus, StepStatus } from "@/lib/pipeline/types";
 
 export const btn = {
@@ -56,16 +57,34 @@ export function formatTime(s: number | string | null) {
   return `${m}:${sec}`;
 }
 
-export function Header({ name }: { name?: string }) {
+type Me = { name: string; role: "admin" | "member" };
+
+export function Header() {
   const router = useRouter();
+  const [me, setMe] = useState<Me | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b) => !cancelled && b?.me && setMe(b.me))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   return (
     <header className="border-b border-slate-200 bg-white">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
         <a href="/studio" className="font-semibold tracking-tight">
           Dub Studio
         </a>
-        <div className="flex items-center gap-3 text-sm text-slate-600">
-          {name && <span>{name}</span>}
+        <div className="flex items-center gap-4 text-sm text-slate-600">
+          {me?.role === "admin" && (
+            <a href="/studio/members" className="hover:text-slate-900">
+              Members
+            </a>
+          )}
+          {me && <span>{me.name}</span>}
           <button
             className="hover:text-slate-900"
             onClick={async () => {

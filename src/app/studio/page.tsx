@@ -62,7 +62,6 @@ function uploadWithProgress(url: string, file: File, onProgress: (pct: number) =
 export default function StudioPage() {
   const router = useRouter();
   const [jobs, setJobs] = useState<JobSummary[] | null>(null);
-  const [me, setMe] = useState("");
   const [error, setError] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
   const [source, setSource] = useState<LanguageCode>(defaultDirection.source);
@@ -78,7 +77,6 @@ export default function StudioPage() {
       .then((r) => r.json())
       .then((d) => {
         setJobs(d.jobs ?? []);
-        setMe(d.me ?? "");
       })
       .catch(() => setJobs([]));
   }, []);
@@ -179,7 +177,7 @@ export default function StudioPage() {
 
   return (
     <>
-      <Header name={me} />
+      <Header />
       <main className="mx-auto grid max-w-6xl gap-8 px-4 py-8 lg:grid-cols-[360px_1fr]">
         <section className="h-fit rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
           <h2 className="text-lg font-semibold">New dub</h2>
