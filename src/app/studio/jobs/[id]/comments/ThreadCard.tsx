@@ -7,14 +7,15 @@ import { Composer } from "./Composer";
 import { ago } from "./time";
 import type { Me, MemberLite } from "./useComments";
 
-function Body({ body }: { body: string }) {
+/** Comment text with mention chips; a chip shows the member's real name, not the name typed in the token. */
+function Body({ body, names }: { body: string; names: Map<string, string> }) {
   return (
     <p className="text-sm whitespace-pre-wrap text-slate-800">
       {splitBody(body).map((p, i) =>
         "text" in p ? (
           <span key={i}>{p.text}</span>
         ) : (
-          <span key={i} className="rounded bg-indigo-50 px-1 font-medium text-indigo-700">@{p.mention.name}</span>
+          <span key={i} className="rounded bg-indigo-50 px-1 font-medium text-indigo-700">@{names.get(p.mention.id) ?? p.mention.name}</span>
         ),
       )}
     </p>
@@ -43,6 +44,7 @@ export function ThreadCard(props: {
   const [editing, setEditing] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const canComment = !!me?.memberId;
+  const names = new Map(props.members.map((m) => [m.id, m.name]));
 
   return (
     <div
@@ -130,7 +132,7 @@ export function ThreadCard(props: {
                   }}
                 />
               ) : (
-                <Body body={c.body} />
+                <Body body={c.body} names={names} />
               )}
             </li>
           );

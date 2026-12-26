@@ -220,8 +220,10 @@ export function TranscriptDoc(props: {
   }
 
   const startDraftRef = useRef(startDraft);
+  const onSelectionEndRef = useRef(onSelectionEnd);
   useEffect(() => {
     startDraftRef.current = startDraft;
+    onSelectionEndRef.current = onSelectionEnd;
   });
   useEffect(() => {
     // Ctrl/Cmd + Alt + M: comment on the current selection (Google Docs shortcut).
@@ -235,7 +237,18 @@ export function TranscriptDoc(props: {
       }
     };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    // Phones: dragging selection handles only fires selectionchange.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onSelChange = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => onSelectionEndRef.current(), 250);
+    };
+    document.addEventListener("selectionchange", onSelChange);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("selectionchange", onSelChange);
+      clearTimeout(timer);
+    };
   }, []);
 
   /* ---------------- margin layout (wide screens) ---------------- */
@@ -243,27 +256,44 @@ export function TranscriptDoc(props: {
   const position = useCallback(() => {
     const wrap = wrapRef.current;
     if (!wrap || !wide) return;
+    // Read every position first, then write, so the browser lays out once.
     const base = wrap.getBoundingClientRect().top;
-    const items: { id: string; top: number; height: number; el: HTMLElement }[] = [];
-    wrap.querySelectorAll<HTMLElement>("[data-card-for]").forEach((card) => {
-      const id = card.dataset.cardFor!;
-      const mark = wrap.querySelector<HTMLElement>(`mark[data-threads~="${CSS.escape(id)}"]`);
-      card.style.visibility = mark ? "visible" : "hidden";
-      if (mark) items.push({ id, top: mark.getBoundingClientRect().top - base, height: card.offsetHeight, el: card });
+    const marks = new Map<string, HTMLElement>();
+    wrap.querySelectorAll<HTMLElement>("mark[data-threads]").forEach((m) => {
+      for (const id of m.dataset.threads!.split(" ")) if (!marks.has(id)) marks.set(id, m);
     });
-    const tops = layoutThreads(items, 8, focusedId);
-    for (const i of items) i.el.style.transform = `translateY(${tops[i.id]}px)`;
+    const cards = [...wrap.querySelectorAll<HTMLElement>("[data-card-for]")];
+    const measured = cards.map((el) => {
+      const mark = marks.get(el.dataset.cardFor!);
+      return { el, id: el.dataset.cardFor!, top: mark ? mark.getBoundingClientRect().top - base : null, height: el.offsetHeight };
+    });
+    const placed = measured.filter((m) => m.top !== null) as { el: HTMLElement; id: string; top: number; height: number }[];
+    const tops = layoutThreads(placed, 8, focusedId);
+    for (const m of measured) {
+      m.el.style.visibility = m.top === null ? "hidden" : "visible";
+      if (m.top !== null) m.el.style.transform = `translateY(${tops[m.id]}px)`;
+    }
   }, [wide, focusedId]);
 
-  useLayoutEffect(position);
+  const positionRef = useRef(position);
+  const observer = useRef<ResizeObserver | null>(null);
+  useLayoutEffect(() => {
+    positionRef.current = position;
+    position();
+    // observe() is idempotent: picks up the document (if it appeared later) and new cards.
+    if (wrapRef.current) observer.current?.observe(wrapRef.current);
+    wrapRef.current?.querySelectorAll("[data-card-for]").forEach((c) => observer.current?.observe(c));
+  }, [position, threads, segments, filter, draft, editing]);
   useEffect(() => {
-    const wrap = wrapRef.current;
-    if (!wrap) return;
-    const ro = new ResizeObserver(() => position());
-    ro.observe(wrap);
-    wrap.querySelectorAll("[data-card-for]").forEach((c) => ro.observe(c));
+    // One observer for the page: cards growing (typing a reply) or the window resizing re-flow the margin.
+    const ro = new ResizeObserver(() => positionRef.current());
+    observer.current = ro;
+    if (wrapRef.current) {
+      ro.observe(wrapRef.current);
+      wrapRef.current.querySelectorAll("[data-card-for]").forEach((c) => ro.observe(c));
+    }
     return () => ro.disconnect();
-  });
+  }, []);
 
   /* ---------------- lines ---------------- */
 
@@ -437,7 +467,11 @@ export function TranscriptDoc(props: {
               style={{ top: sel.top, left: sel.left }}
               className="absolute z-20 rounded-full bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white shadow-lg hover:bg-indigo-700"
               onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => (e.stopPropagation(), startDraft(sel))}
+              onClick={(e) => {
+                e.stopPropagation();
+                // Re-read: on phones, dragging the selection handles fires no mouseup/touchend.
+                startDraft((wrapRef.current && readSelection(wrapRef.current)) || sel);
+              }}
             >
               💬 Comment
             </button>
@@ -476,7 +510,7 @@ export function TranscriptDoc(props: {
               <Composer members={members} placeholder="Comment or add others with @" submitLabel="Comment" autoFocus onSubmit={submitDraft} onCancel={() => (setDraft(null), setFocusedId(null))} />
             </div>
           ) : (
-            focused && <ThreadCard thread={focused} me={me} members={members} focused onFocus={() => {}} actions={actions} showQuote />
+            focused && <ThreadCard key={focused.id} thread={focused} me={me} members={members} focused onFocus={() => {}} actions={actions} showQuote />
           )}
         </div>
       )}
