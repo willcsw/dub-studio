@@ -13,6 +13,7 @@
  */
 import { STEPS, config, LEASE_MS, WORK_BUDGET_MS, type StepName } from "@/config/pipeline";
 import { PipelineError, errorMessage } from "@/lib/errors";
+import { markJobAnchorsLost, remapSegment } from "@/lib/comments";
 import { enqueue } from "@/lib/pipeline/queue";
 import { handlers } from "@/lib/pipeline/steps";
 import type { Job, Step } from "@/lib/pipeline/types";
@@ -167,14 +168,20 @@ export async function redoFrom(jobId: string, step: StepName) {
   const clearTts = { tts_status: null, tts_path: null, tts_duration_s: null, tts_speed: null };
 
   if (step === "transcribe") {
+    await markJobAnchorsLost(jobId); // their lines are about to be deleted
     must(await seg().delete().eq("job_id", jobId));
   } else if (step === "translate") {
+    await markJobAnchorsLost(jobId, "target"); // the new translation is unrelated text
     must(
       await seg()
         .update({ draft_text: null, final_text: null, review_status: null, review_note: null, human_edited: false, ...clearTts })
         .eq("job_id", jobId),
     );
   } else if (step === "review") {
+    // Lines fall back from the reviewed text to the draft until review reruns.
+    const reviewed = must(
+      await seg().select("id, draft_text, final_text").eq("job_id", jobId).eq("human_edited", false).not("final_text", "is", null),
+    ) as { id: string; draft_text: string | null; final_text: string | null }[];
     must(
       await seg()
         .update({ final_text: null, review_status: null, review_note: null, ...clearTts })
@@ -182,6 +189,7 @@ export async function redoFrom(jobId: string, step: StepName) {
         .eq("human_edited", false),
     );
     must(await seg().update(clearTts).eq("job_id", jobId).eq("human_edited", true));
+    for (const r of reviewed) await remapSegment(r.id, r.final_text, r.draft_text);
   } else if (step === "synthesize") {
     must(await seg().update(clearTts).eq("job_id", jobId));
   }

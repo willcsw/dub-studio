@@ -7,6 +7,7 @@
 import { detectScript, languages } from "@/config/languages";
 import { config, type StepName } from "@/config/pipeline";
 import { PipelineError } from "@/lib/errors";
+import { remapSegment } from "@/lib/comments";
 import { llmJson } from "@/lib/providers/llm";
 import { speak, transcribe } from "@/lib/providers/elevenlabs";
 import { buildSegments } from "@/lib/pipeline/segment";
@@ -336,7 +337,10 @@ Only change lines that need it. Return every line you were given, by id.${glossa
         updated_at: now(),
       };
       // Skip lines a person edited while this batch was running.
-      must(await db().from("dub_segments").update(update).eq("id", s.id).eq("human_edited", false));
+      const written = must(
+        await db().from("dub_segments").update(update).eq("id", s.id).eq("human_edited", false).select("id"),
+      ) as unknown[];
+      if (written.length && text !== s.draft_text) await remapSegment(s.id, s.draft_text, text);
       Object.assign(s, update);
       if (r.verdict === "fixed") fixed++;
       if (r.verdict === "flagged") flagged++;

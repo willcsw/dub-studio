@@ -1,0 +1,319 @@
+/**
+ * Comment threads on a job's transcript (Google-Docs style). Server only:
+ * all access goes through the service-role client in API routes.
+ */
+import { quoteOf, remapOffset, verifyAnchor, type Anchor } from "@/lib/anchors";
+import type { Session } from "@/lib/auth";
+import { mentionIds } from "@/lib/mentions";
+import { enqueueNotify } from "@/lib/notify";
+import { db, must } from "@/lib/supabase";
+
+export type Side = "source" | "target";
+
+export type CommentDTO = {
+  id: string;
+  authorId: string;
+  authorName: string;
+  body: string;
+  mentions: string[];
+  createdAt: string;
+  editedAt: string | null;
+};
+
+export type ThreadDTO = {
+  id: string;
+  side: Side;
+  anchor: Anchor | null;
+  quote: string;
+  originalQuote: string;
+  anchorLost: boolean;
+  status: "open" | "resolved";
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  comments: CommentDTO[];
+  unread: boolean;
+};
+
+type ThreadRow = {
+  id: string;
+  job_id: string;
+  side: Side;
+  start_segment_id: string | null;
+  start_offset: number;
+  end_segment_id: string | null;
+  end_offset: number;
+  quote: string;
+  original_quote: string;
+  anchor_lost: boolean;
+  status: "open" | "resolved";
+  resolved_by: string | null;
+  resolved_at: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+};
+
+type CommentRow = {
+  id: string;
+  thread_id: string;
+  author_id: string;
+  body: string;
+  mentions: string[];
+  created_at: string;
+  edited_at: string | null;
+};
+
+type SegText = { id: string; idx: number; source_text: string; draft_text: string | null; final_text: string | null };
+
+const now = () => new Date().toISOString();
+
+/** The text shown in a column for each line, in order. */
+async function columnTexts(jobId: string, side: Side) {
+  const segs = must(
+    await db().from("dub_segments").select("id, idx, source_text, draft_text, final_text").eq("job_id", jobId).order("idx"),
+  ) as SegText[];
+  const texts = new Map<string, string>();
+  for (const s of segs) {
+    const t = side === "source" ? s.source_text : (s.final_text ?? s.draft_text);
+    if (t !== null) texts.set(s.id, t);
+  }
+  return { texts, order: segs.map((s) => s.id) };
+}
+
+async function activeMemberIds(): Promise<Set<string>> {
+  const rows = must(await db().from("dub_members").select("id").is("removed_at", null)) as { id: string }[];
+  return new Set(rows.map((r) => r.id));
+}
+
+async function validMentions(body: string) {
+  const active = await activeMemberIds();
+  return mentionIds(body).filter((id) => active.has(id));
+}
+
+async function threadRow(threadId: string) {
+  return must(await db().from("dub_comment_threads").select("*").eq("id", threadId).maybeSingle()) as ThreadRow | null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Reading                                                              */
+/* ------------------------------------------------------------------ */
+
+export async function listThreads(jobId: string, memberId: string | null): Promise<ThreadDTO[]> {
+  const threads = must(
+    await db().from("dub_comment_threads").select("*").eq("job_id", jobId).order("created_at"),
+  ) as ThreadRow[];
+  if (!threads.length) return [];
+  const ids = threads.map((t) => t.id);
+  const [comments, members, reads] = await Promise.all([
+    db().from("dub_comments").select("*").in("thread_id", ids).order("created_at"),
+    db().from("dub_members").select("id, name"),
+    memberId
+      ? db().from("dub_thread_reads").select("thread_id, read_at").eq("member_id", memberId).in("thread_id", ids)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  const names = new Map((must(members) as { id: string; name: string }[]).map((m) => [m.id, m.name]));
+  const readAt = new Map((must(reads) as { thread_id: string; read_at: string }[]).map((r) => [r.thread_id, r.read_at]));
+  const byThread = new Map<string, CommentRow[]>();
+  for (const c of must(comments) as CommentRow[]) {
+    byThread.set(c.thread_id, [...(byThread.get(c.thread_id) ?? []), c]);
+  }
+
+  return threads.map((t) => {
+    const cs = byThread.get(t.id) ?? [];
+    const seen = readAt.get(t.id);
+    const unread = !!memberId && cs.some((c) => c.author_id !== memberId && (!seen || c.created_at > seen));
+    return {
+      id: t.id,
+      side: t.side,
+      anchor:
+        t.anchor_lost || !t.start_segment_id || !t.end_segment_id
+          ? null
+          : { startSeg: t.start_segment_id, startOffset: t.start_offset, endSeg: t.end_segment_id, endOffset: t.end_offset },
+      quote: t.quote,
+      originalQuote: t.original_quote,
+      anchorLost: t.anchor_lost,
+      status: t.status,
+      resolvedBy: t.resolved_by,
+      resolvedAt: t.resolved_at,
+      createdBy: t.created_by,
+      createdAt: t.created_at,
+      updatedAt: t.updated_at,
+      unread,
+      comments: cs.map((c) => ({
+        id: c.id,
+        authorId: c.author_id,
+        authorName: names.get(c.author_id) ?? "Former member",
+        body: c.body,
+        mentions: c.mentions,
+        createdAt: c.created_at,
+        editedAt: c.edited_at,
+      })),
+    };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Writing                                                              */
+/* ------------------------------------------------------------------ */
+
+export async function createThread(
+  jobId: string,
+  actor: Session & { memberId: string },
+  input: { side: Side; anchor: Anchor; quote: string; body: string },
+): Promise<{ id: string } | "stale"> {
+  const { texts, order } = await columnTexts(jobId, input.side);
+  const anchor = verifyAnchor(texts, order, input.anchor, input.quote);
+  const quote = anchor && quoteOf(texts, order, anchor);
+  if (!anchor || !quote) return "stale";
+
+  const thread = must(
+    await db()
+      .from("dub_comment_threads")
+      .insert({
+        job_id: jobId,
+        side: input.side,
+        start_segment_id: anchor.startSeg,
+        start_offset: anchor.startOffset,
+        end_segment_id: anchor.endSeg,
+        end_offset: anchor.endOffset,
+        quote,
+        original_quote: quote,
+        created_by: actor.memberId,
+      })
+      .select("id")
+      .single(),
+  ) as { id: string };
+  const mentions = await validMentions(input.body);
+  const comment = must(
+    await db()
+      .from("dub_comments")
+      .insert({ thread_id: thread.id, author_id: actor.memberId, body: input.body, mentions })
+      .select("id")
+      .single(),
+  ) as { id: string };
+  await markRead(thread.id, actor.memberId);
+  await enqueueNotify({ kind: "thread", jobId, threadId: thread.id, actorId: actor.memberId, mentions, commentId: comment.id });
+  return thread;
+}
+
+export async function addReply(threadId: string, actor: Session & { memberId: string }, body: string) {
+  const t = await threadRow(threadId);
+  if (!t) return null;
+  const mentions = await validMentions(body);
+  const comment = must(
+    await db().from("dub_comments").insert({ thread_id: threadId, author_id: actor.memberId, body, mentions }).select("id").single(),
+  ) as { id: string };
+  must(await db().from("dub_comment_threads").update({ updated_at: now() }).eq("id", threadId));
+  await markRead(threadId, actor.memberId);
+  await enqueueNotify({ kind: "reply", jobId: t.job_id, threadId, actorId: actor.memberId, mentions, commentId: comment.id });
+  return comment;
+}
+
+type Permission = "ok" | "not_found" | "forbidden";
+
+export async function editComment(commentId: string, actor: Session & { memberId: string }, body: string): Promise<Permission> {
+  const c = must(await db().from("dub_comments").select("*").eq("id", commentId).maybeSingle()) as CommentRow | null;
+  if (!c) return "not_found";
+  if (c.author_id !== actor.memberId) return "forbidden";
+  const mentions = await validMentions(body);
+  must(await db().from("dub_comments").update({ body, mentions, edited_at: now() }).eq("id", commentId));
+  must(await db().from("dub_comment_threads").update({ updated_at: now() }).eq("id", c.thread_id));
+  const added = mentions.filter((m) => !c.mentions.includes(m));
+  const t = await threadRow(c.thread_id);
+  if (added.length && t) {
+    await enqueueNotify({ kind: "mention", jobId: t.job_id, threadId: t.id, actorId: actor.memberId, mentions: added, commentId });
+  }
+  return "ok";
+}
+
+/** Deleting the first comment deletes the whole thread (like Google Docs). */
+export async function deleteComment(commentId: string, actor: Session & { memberId: string }): Promise<Permission> {
+  const c = must(await db().from("dub_comments").select("*").eq("id", commentId).maybeSingle()) as CommentRow | null;
+  if (!c) return "not_found";
+  if (c.author_id !== actor.memberId && actor.role !== "admin") return "forbidden";
+  const first = must(
+    await db().from("dub_comments").select("id").eq("thread_id", c.thread_id).order("created_at").limit(1).single(),
+  ) as { id: string };
+  if (first.id === c.id) must(await db().from("dub_comment_threads").delete().eq("id", c.thread_id));
+  else {
+    must(await db().from("dub_comments").delete().eq("id", commentId));
+    must(await db().from("dub_comment_threads").update({ updated_at: now() }).eq("id", c.thread_id));
+  }
+  return "ok";
+}
+
+export async function setThreadStatus(threadId: string, actor: Session & { memberId: string }, status: "open" | "resolved") {
+  const t = await threadRow(threadId);
+  if (!t) return false;
+  if (t.status === status) return true;
+  must(
+    await db()
+      .from("dub_comment_threads")
+      .update({
+        status,
+        resolved_by: status === "resolved" ? actor.memberId : null,
+        resolved_at: status === "resolved" ? now() : null,
+        updated_at: now(),
+      })
+      .eq("id", threadId),
+  );
+  await enqueueNotify({ kind: status === "resolved" ? "resolve" : "reopen", jobId: t.job_id, threadId, actorId: actor.memberId, mentions: [] });
+  return true;
+}
+
+export async function markRead(threadId: string, memberId: string) {
+  must(await db().from("dub_thread_reads").upsert({ member_id: memberId, thread_id: threadId, read_at: now() }));
+}
+
+/** The job a thread or comment belongs to (for permission-free routing checks). */
+export async function threadJob(threadId: string) {
+  return (await threadRow(threadId))?.job_id ?? null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Keeping anchors on the right words                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A line's translation changed from oldText to newText (already saved): move
+ * every translation-side highlight touching that line, like Google Docs.
+ */
+export async function remapSegment(segmentId: string, oldText: string | null, newText: string | null) {
+  if ((oldText ?? "") === (newText ?? "")) return;
+  const threads = must(
+    await db()
+      .from("dub_comment_threads")
+      .select("*")
+      .eq("side", "target")
+      .eq("anchor_lost", false)
+      .or(`start_segment_id.eq.${segmentId},end_segment_id.eq.${segmentId}`),
+  ) as ThreadRow[];
+  if (!threads.length) return;
+  const { texts, order } = await columnTexts(threads[0].job_id, "target");
+  const old = oldText ?? "";
+  const next = newText ?? "";
+
+  for (const t of threads) {
+    const startOffset = t.start_segment_id === segmentId ? remapOffset(old, next, t.start_offset, "start") : t.start_offset;
+    const endOffset = t.end_segment_id === segmentId ? remapOffset(old, next, t.end_offset, "end") : t.end_offset;
+    const anchor = { startSeg: t.start_segment_id!, startOffset, endSeg: t.end_segment_id!, endOffset };
+    const quote = quoteOf(texts, order, anchor);
+    const lost = !quote || !quote.replace(/\n/g, "").trim();
+    must(
+      await db()
+        .from("dub_comment_threads")
+        .update(lost ? { anchor_lost: true, updated_at: now() } : { start_offset: startOffset, end_offset: endOffset, quote, updated_at: now() })
+        .eq("id", t.id),
+    );
+  }
+}
+
+/** Mark highlights as lost when a redo replaces the text they were on. */
+export async function markJobAnchorsLost(jobId: string, side?: Side) {
+  let q = db().from("dub_comment_threads").update({ anchor_lost: true, updated_at: now() }).eq("job_id", jobId).eq("anchor_lost", false);
+  if (side) q = q.eq("side", side);
+  must(await q);
+}
