@@ -32,7 +32,7 @@ struct JobView: View {
         self.onDeleted = onDeleted
         _model = State(initialValue: JobModel(jobId: jobId, api: api, cache: cache))
         _exports = State(initialValue: Exports(api: api, jobId: jobId))
-        _comments = State(initialValue: CommentsModel(jobId: jobId, api: api, me: me))
+        _comments = State(initialValue: CommentsModel(jobId: jobId, api: api, me: me, cache: cache))
     }
 
     var body: some View {

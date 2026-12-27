@@ -40,7 +40,7 @@ final class Uploader: NSObject, UploadTransport {
 
     // MARK: UploadTransport
 
-    func startUpload(file: URL, to url: URL, contentType: String) throws -> Int {
+    func startUpload(file: URL, to url: URL, contentType: String, jobId: String) throws -> Int {
         activate()
         guard let session else { throw URLError(.unknown) }
         var req = URLRequest(url: url)
@@ -48,15 +48,21 @@ final class Uploader: NSObject, UploadTransport {
         req.httpShouldHandleCookies = false
         req.setValue(contentType.isEmpty ? "application/octet-stream" : contentType, forHTTPHeaderField: "Content-Type")
         let task = session.uploadTask(with: req, fromFile: file)
+        // Callbacks are routed by job id: task identifiers repeat across launches.
+        task.taskDescription = jobId
         task.resume()
         return task.taskIdentifier
     }
 
-    func liveTaskIDs() async -> Set<Int> {
+    func liveUploadJobIds() async -> Set<String> {
         activate()
         guard let session else { return [] }
         let tasks = await session.allTasks
-        return Set(tasks.filter { $0.state != .completed }.map(\.taskIdentifier))
+        return Set(tasks.filter { $0.state != .completed }.compactMap(\.taskDescription))
+    }
+
+    func cancelAll() {
+        session?.getAllTasks { tasks in tasks.forEach { $0.cancel() } }
     }
 }
 
@@ -64,22 +70,22 @@ final class Uploader: NSObject, UploadTransport {
 extension Uploader: URLSessionTaskDelegate {
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
                                 totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
-        let id = task.taskIdentifier
+        let id = task.taskDescription
         let fraction = totalBytesExpectedToSend > 0 ? Double(totalBytesSent) / Double(totalBytesExpectedToSend) : 0
         MainActor.assumeIsolated {
-            coordinator?.taskProgressed(taskId: id, fraction: fraction)
+            coordinator?.taskProgressed(jobId: id, fraction: fraction)
         }
     }
 
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        let id = task.taskIdentifier
+        let id = task.taskDescription
         let status = (task.response as? HTTPURLResponse)?.statusCode
         let failed = error != nil
         MainActor.assumeIsolated {
             guard let coordinator else { return }
             let key = UUID()
             finishing[key] = Task {
-                await coordinator.taskFinished(taskId: id, statusCode: status, failed: failed)
+                await coordinator.taskFinished(jobId: id, statusCode: status, failed: failed)
                 self.finishing[key] = nil
             }
         }

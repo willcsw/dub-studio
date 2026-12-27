@@ -146,7 +146,14 @@ public final class JobModel {
         self.cache = cache
     }
 
-    private var cacheKey: String { "job-\(jobId)" }
+    private var cacheKey: String { Self.cacheKey(jobId) }
+    static func cacheKey(_ jobId: String) -> String { "job-\(jobId)" }
+
+    /// A deleted job: drop its cached page and comment threads.
+    public static func forgetCached(jobId: String, in cache: Cache) async {
+        await cache.remove(key: cacheKey(jobId))
+        await cache.remove(key: CommentsModel.cacheKey(jobId))
+    }
 
     // MARK: Derived
 
@@ -198,6 +205,7 @@ public final class JobModel {
     }
 
     public func refresh() async {
+        let generation = await cache.generation
         do {
             let fresh = try await api.job(id: jobId)
             apply(fresh)
@@ -205,7 +213,7 @@ public final class JobModel {
             cachedAt = nil
             errorMessage = nil
             hasLoaded = true
-            await cache.save(fresh, key: cacheKey)
+            await cache.save(fresh, key: cacheKey, generation: generation)
         } catch APIError.offline {
             isOffline = true
             hasLoaded = true
@@ -268,6 +276,7 @@ public final class JobModel {
         defer { isBusy = false }
         do {
             try await api.deleteJob(id: jobId)
+            await Self.forgetCached(jobId: jobId, in: cache)
             return true
         } catch APIError.unauthorized {
             return false

@@ -17,6 +17,13 @@ struct CommentsListView: View {
             .pickerStyle(.segmented)
             .accessibilityIdentifier("commentsTab")
 
+            if model.isOffline {
+                Label("Offline. Showing saved comments (read-only).", systemImage: "wifi.slash")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             let shown = model.threads(in: tab)
             if shown.isEmpty {
                 Text("No comments here.")

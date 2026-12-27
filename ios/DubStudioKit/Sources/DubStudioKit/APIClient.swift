@@ -427,9 +427,14 @@ public actor APIClient: DubAPI {
         return clean?.isEmpty == false ? clean : nil
     }
 
+    /// Where exports and downloads go (deleted on sign-out).
+    public nonisolated static var tempFilesDirectory: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("DubStudioFiles", isDirectory: true)
+    }
+
     /// A fresh file URL in its own temp folder, so the share sheet shows the real name.
     static func tempFile(named name: String) throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let dir = tempFilesDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent(name)
     }

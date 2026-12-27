@@ -197,9 +197,15 @@ public final class NewJobModel: Identifiable {
         do {
             let job = try await api.createUploadJob(title: name, fileName: f.name, contentType: f.contentType, size: f.size,
                                                     durationS: f.durationS, sourceLang: sourceLang, targetLang: targetLang)
-            try uploads.enqueue(jobId: job.id, file: f.url, uploadURL: job.uploadURL, title: name, fileName: f.name,
-                                contentType: f.contentType, size: f.size, durationS: f.durationS,
-                                sourceLang: sourceLang, targetLang: targetLang)
+            do {
+                try uploads.enqueue(jobId: job.id, file: f.url, uploadURL: job.uploadURL, title: name, fileName: f.name,
+                                    contentType: f.contentType, size: f.size, durationS: f.durationS,
+                                    sourceLang: sourceLang, targetLang: targetLang)
+            } catch where uploads.records.contains(where: { $0.jobId == job.id }) {
+                // The PUT didn't start, but the record (and the copy it needs) is kept and the
+                // jobs list shows it as "Upload didn't finish" with Retry. The copy is no longer
+                // the draft's: close the sheet without deleting it.
+            }
             finished = true
         } catch {
             errorMessage = Self.message(for: error)

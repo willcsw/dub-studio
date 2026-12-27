@@ -47,6 +47,8 @@ public final class CommentsModel {
     public private(set) var threads: [ThreadDTO] = []
     public private(set) var members: [Member] = []
     public private(set) var hasLoaded = false
+    /// The last refresh failed for lack of a connection: `threads` are the cached ones, read-only.
+    public private(set) var isOffline = false
     /// The thread shown (highlight darker, card open), else nil.
     public var focusedId: String?
     public private(set) var draft: CommentDraft?
@@ -56,17 +58,21 @@ public final class CommentsModel {
     public var error: String?
 
     @ObservationIgnored private let api: any DubAPI
+    @ObservationIgnored private let cache: Cache?
 
-    public init(jobId: String, api: any DubAPI, me: Me?) {
+    public init(jobId: String, api: any DubAPI, me: Me?, cache: Cache? = nil) {
         self.jobId = jobId
         self.api = api
         self.me = me
+        self.cache = cache
     }
+
+    static func cacheKey(_ jobId: String) -> String { "threads-\(jobId)" }
 
     // MARK: Derived
 
-    /// Passcode sessions (no member id) can read but not comment.
-    public var canComment: Bool { me?.memberId != nil }
+    /// Passcode sessions (no member id) can read but not comment; offline is read-only too.
+    public var canComment: Bool { me?.memberId != nil && !isOffline }
     public var openCount: Int { threads.filter { $0.status == "open" }.count }
     /// Unread open threads (the web's "n new").
     public var unreadCount: Int { threads.filter { $0.unread && $0.status == "open" }.count }
@@ -112,11 +118,25 @@ public final class CommentsModel {
 
     // MARK: Loading
 
+    /// The last-known threads (shown offline, or until the first poll returns).
+    public func loadCached() async {
+        guard !hasLoaded, let cache, let (saved, _) = await cache.load([ThreadDTO].self, key: Self.cacheKey(jobId)) else { return }
+        threads = saved
+        hasLoaded = true
+    }
+
     public func refresh() async {
+        let generation = await cache?.generation
         do {
-            threads = try await api.comments(jobId: jobId)
+            let fresh = try await api.comments(jobId: jobId)
+            threads = fresh
             hasLoaded = true
+            isOffline = false
             if let f = focusedId, f != draftThreadId, thread(f) == nil { focusedId = nil }
+            await cache?.save(fresh, key: Self.cacheKey(jobId), generation: generation)
+        } catch APIError.offline {
+            isOffline = true
+            if !hasLoaded { await loadCached() }
         } catch {
             // Keep what we have; the next poll tries again (as the web).
         }
@@ -128,6 +148,7 @@ public final class CommentsModel {
 
     /// Refresh now, then every 5 s until cancelled (view gone or app in background).
     public func poll() async {
+        await loadCached()
         if members.isEmpty { await loadMembers() }
         while !Task.isCancelled {
             await refresh()
@@ -160,7 +181,8 @@ public final class CommentsModel {
 
     public func startDraft(side: Side, anchor: Anchor, quote: String) {
         guard canComment else {
-            error = String(localized: "Sign in with your email to comment.")
+            error = me?.memberId == nil ? String(localized: "Sign in with your email to comment.")
+                : String(localized: "You're offline. Comments are read-only until you reconnect.")
             return
         }
         draft = CommentDraft(side: side, anchor: anchor, quote: quote)

@@ -25,6 +25,10 @@ public final class SessionStore {
     @ObservationIgnored public let cache: Cache
     @ObservationIgnored public private(set) var api: (any DubAPI)?
     @ObservationIgnored private let now: @Sendable () -> Date
+    /// Pending uploads, reset on sign-out (set by the app).
+    @ObservationIgnored public var uploads: UploadCoordinator?
+    /// Exports and downloads (`APIClient.tempFile`), deleted on sign-out.
+    @ObservationIgnored public var tempFilesDirectory: URL = APIClient.tempFilesDirectory
 
     public init(tokens: any TokenStore, cache: Cache, now: @escaping @Sendable () -> Date = { Date() }) {
         self.tokens = tokens
@@ -74,11 +78,12 @@ public final class SessionStore {
         }
         if let (me, _) = await cache.load(Me.self, key: Self.meKey) { state = .signedIn(me) }
         guard let api else { return false }
+        let generation = await cache.generation
         do {
             let me = try await api.me()
             guard tokens.get() != nil else { return false }   // signed out meanwhile
             state = .signedIn(me)
-            await cache.save(me, key: Self.meKey)
+            await cache.save(me, key: Self.meKey, generation: generation)
         } catch {
             // 401 already signed out via handleUnauthorized. Otherwise keep any cached state;
             // with none, offer Retry rather than the sign-in screen.
@@ -92,12 +97,13 @@ public final class SessionStore {
     public func signIn(token: String) async throws {
         guard let api else { throw APIError.server(status: 0, message: "Not connected.") }
         try tokens.set(token)
+        let generation = await cache.generation
         do {
             let me = try await api.me()
             state = .signedIn(me)
             sessionEndedMessage = nil
             needsRetry = false
-            await cache.save(me, key: Self.meKey)
+            await cache.save(me, key: Self.meKey, generation: generation)
         } catch {
             if tokens.get() == token { tokens.delete() }
             // A 401 here is "sign-in failed", not "your session ended": the sign-in screen
@@ -107,9 +113,12 @@ public final class SessionStore {
         }
     }
 
-    /// Forget the token and every cached answer.
+    /// Forget the token, every cached answer, pending uploads (and their copies) and exported files.
+    /// Also the end of account deletion.
     public func signOut(message: String? = nil) async {
         tokens.delete()
+        uploads?.reset()
+        try? FileManager.default.removeItem(at: tempFilesDirectory)
         await cache.clear()
         state = .signedOut
         sessionEndedMessage = message

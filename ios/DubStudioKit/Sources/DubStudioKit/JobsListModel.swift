@@ -89,6 +89,7 @@ public final class JobsListModel {
     }
 
     public func refresh() async {
+        let generation = await cache.generation
         do {
             let fresh = try await api.jobs()
             jobs = fresh
@@ -96,7 +97,7 @@ public final class JobsListModel {
             refreshError = nil
             cachedAt = nil
             hasLoaded = true
-            await cache.save(fresh, key: Self.cacheKey)
+            await cache.save(fresh, key: Self.cacheKey, generation: generation)
             if languageLabels.isEmpty, let config = try? await api.config() {
                 languageLabels = Dictionary(config.languages.map { ($0.code, $0.label) }, uniquingKeysWith: { a, _ in a })
             }
@@ -122,10 +123,12 @@ public final class JobsListModel {
     }
 
     public func delete(id: String) async {
+        let generation = await cache.generation
         do {
             try await api.deleteJob(id: id)
             jobs.removeAll { $0.id == id }
-            await cache.save(jobs, key: Self.cacheKey)
+            await cache.save(jobs, key: Self.cacheKey, generation: generation)
+            await JobModel.forgetCached(jobId: id, in: cache)
         } catch APIError.unauthorized {
         } catch {
             errorMessage = Self.message(for: error)

@@ -16,18 +16,30 @@ func tempDir() -> URL {
 
 /// Records the uploads the coordinator starts and which tasks the "session" still has.
 @MainActor final class FakeTransport: UploadTransport {
-    var live: Set<Int> = []
-    var started: [(file: URL, url: URL, contentType: String, taskId: Int)] = []
+    /// Job ids (task descriptions) of tasks the "session" still has.
+    var live: Set<String> = []
+    var started: [(file: URL, url: URL, contentType: String, taskId: Int, jobId: String)] = []
     var nextId = 100
+    /// When set, every task gets this identifier (identifiers repeat across launches).
+    var fixedId: Int?
+    var startError: Error?
+    var cancelAllCalls = 0
 
-    func startUpload(file: URL, to url: URL, contentType: String) throws -> Int {
+    func startUpload(file: URL, to url: URL, contentType: String, jobId: String) throws -> Int {
+        if let startError { throw startError }
         nextId += 1
-        started.append((file, url, contentType, nextId))
-        live.insert(nextId)
-        return nextId
+        let id = fixedId ?? nextId
+        started.append((file, url, contentType, id, jobId))
+        live.insert(jobId)
+        return id
     }
 
-    func liveTaskIDs() async -> Set<Int> { live }
+    func liveUploadJobIds() async -> Set<String> { live }
+
+    func cancelAll() {
+        cancelAllCalls += 1
+        live = []
+    }
 }
 
 // MARK: - Chips
@@ -277,7 +289,7 @@ func tempDir() -> URL {
         let api = FakeAPI()
         PendingUploadStore(directory: dir).save([record(jobId: "j1", taskId: 7, dir: dir)])
         let t = FakeTransport()
-        t.live = [7]
+        t.live = ["j1"]
         let c = UploadCoordinator(api: api, transport: t, directory: dir)
         await c.reconcile()
         #expect(api.state.startJobCalls.isEmpty)
@@ -339,10 +351,10 @@ func tempDir() -> URL {
         c.onJobStarted = { _ in started += 1 }
         try? c.enqueue(jobId: "j1", file: file, uploadURL: URL(string: "https://s.test/u")!, title: "T", fileName: "a.m4a",
                        contentType: "audio/mp4", size: 1, durationS: nil, sourceLang: "zh", targetLang: "ru")
-        let taskId = t.started[0].taskId
-        c.taskProgressed(taskId: taskId, fraction: 0.5)
+        #expect(t.started[0].jobId == "j1")
+        c.taskProgressed(jobId: "j1", fraction: 0.5)
         #expect(c.progress["j1"] == 0.5)
-        await c.taskFinished(taskId: taskId, statusCode: 200, failed: false)
+        await c.taskFinished(jobId: "j1", statusCode: 200, failed: false)
         #expect(api.state.startJobCalls == ["j1"])
         #expect(c.records.isEmpty)
         #expect(started == 1)
@@ -358,7 +370,7 @@ func tempDir() -> URL {
         FileManager.default.createFile(atPath: file.path, contents: Data("x".utf8))
         try? c.enqueue(jobId: "j1", file: file, uploadURL: URL(string: "https://s.test/u")!, title: "T", fileName: "a.m4a",
                        contentType: "audio/mp4", size: 1, durationS: nil, sourceLang: "zh", targetLang: "ru")
-        await c.taskFinished(taskId: t.started[0].taskId, statusCode: nil, failed: true)
+        await c.taskFinished(jobId: t.started[0].jobId, statusCode: nil, failed: true)
         #expect(api.state.startJobCalls.isEmpty)
         #expect(c.interruptedUploads.map(\.jobId) == ["j1"])
     }

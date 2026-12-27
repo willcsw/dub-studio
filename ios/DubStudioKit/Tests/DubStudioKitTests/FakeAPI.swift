@@ -69,8 +69,11 @@ final class FakeAPI: DubAPI, @unchecked Sendable {
         lock.withLock { $0.jobsCalls += 1 }
         return try jobsResult.get()
     }
+    /// Runs while `job(id:)` is "in flight" (e.g. a sign-out racing a refresh).
+    var duringJob: (@Sendable () async -> Void)?
     func job(id: String) async throws -> JobDetail {
         lock.withLock { $0.jobCalls += 1 }
+        await duringJob?()
         return try jobResult.get()
     }
     func createUploadJob(title: String, fileName: String, contentType: String, size: Int, durationS: Double?, sourceLang: String, targetLang: String) async throws -> (id: String, uploadURL: URL) {

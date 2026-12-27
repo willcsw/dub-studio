@@ -25,6 +25,7 @@ final class AppEnvironment {
         api = session.connect(base: base)
         // Wire the background session at launch so its pending events reach the coordinator.
         uploads = UploadCoordinator(api: api, transport: Uploader.shared)
+        session.uploads = uploads
         Uploader.shared.coordinator = uploads
         Uploader.shared.activate()
     }

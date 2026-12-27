@@ -6,6 +6,7 @@ struct RootView: View {
     let env: AppEnvironment
     @State private var launched = false
     @State private var needsUpdate = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let session = env.session
@@ -33,6 +34,11 @@ struct RootView: View {
             await env.start()
             launched = true
             await checkVersion()
+        }
+        // Renew the token whenever the app comes back, not only at launch (restore() covers launch).
+        .onChange(of: scenePhase) { old, phase in
+            guard launched, phase == .active, old != .active else { return }
+            Task { await env.session.refreshIfNeeded() }
         }
     }
 

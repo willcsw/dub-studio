@@ -1,5 +1,6 @@
 import AVFoundation
 import MediaPlayer
+import UIKit
 import Observation
 import DubStudioKit
 
@@ -74,6 +75,7 @@ final class Player {
     /// A fresh URL is being fetched after a failure (status and notification both report it).
     @ObservationIgnored private var recovering = false
     @ObservationIgnored private var remoteTargets: [(MPRemoteCommand, Any)] = []
+    @ObservationIgnored private lazy var artwork = NowPlayingArtwork.make()
 
     init(api: any DubAPI, jobId: String, title: String, originalLanguage: String, dubbedLanguage: String) {
         self.api = api
@@ -404,7 +406,17 @@ final class Player {
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
         if duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = duration }
+        if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
+    }
+}
+
+/// The app icon as Now Playing artwork. Built outside the main actor: MediaPlayer calls the
+/// request handler on a background queue.
+enum NowPlayingArtwork {
+    nonisolated static func make() -> MPMediaItemArtwork? {
+        guard let image = UIImage(named: "NowPlayingArtwork") else { return nil }
+        return MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image }
     }
 }

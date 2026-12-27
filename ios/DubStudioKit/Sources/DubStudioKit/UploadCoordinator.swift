@@ -8,7 +8,9 @@ public struct PendingUpload: Codable, Sendable, Hashable, Identifiable {
     /// The copy's file name inside the uploads folder. Relative on purpose: the app
     /// container's absolute path can change between launches and updates.
     public var filePath: String
-    /// The background `URLSessionTask.taskIdentifier`, or nil before the PUT started.
+    /// The background `URLSessionTask.taskIdentifier`, or nil before the PUT started or once it
+    /// was given up. Informational only: identifiers repeat across launches, so callbacks and
+    /// "is it still running" go by the task's `taskDescription` (the job id).
     public var taskId: Int?
     // What Retry needs to create a fresh job.
     public var title: String
@@ -43,7 +45,7 @@ public struct PendingUploadStore: Sendable {
 
     public func save(_ records: [PendingUpload]) {
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try UploadCoordinator.prepare(directory)
             try JSONEncoder().encode(records).write(to: file, options: .atomic)
         } catch {
             // Best effort: losing the file only loses the "Upload didn't finish" prompt.
@@ -54,10 +56,13 @@ public struct PendingUploadStore: Sendable {
 /// Starts PUTs on the background session. The app's `Uploader` implements it.
 @MainActor
 public protocol UploadTransport: AnyObject {
-    /// Start a background PUT of `file` to `url`; returns the task identifier.
-    func startUpload(file: URL, to url: URL, contentType: String) throws -> Int
-    /// Identifiers of upload tasks the background session still has.
-    func liveTaskIDs() async -> Set<Int>
+    /// Start a background PUT of `file` to `url`, tagged with `jobId` (the task's
+    /// `taskDescription`, which callbacks are routed by); returns the task identifier.
+    func startUpload(file: URL, to url: URL, contentType: String, jobId: String) throws -> Int
+    /// Job ids (task descriptions) of upload tasks the background session still has.
+    func liveUploadJobIds() async -> Set<String>
+    /// Cancel every upload task (sign-out).
+    func cancelAll()
 }
 
 /// Owns pending uploads: starts them, follows their progress, starts the job when the
@@ -109,13 +114,22 @@ public final class UploadCoordinator {
     /// Copy a picked file to `uploads/<uuid>.<ext>` so it outlives the picker's
     /// security-scoped access and can be sent from disk by the background session.
     public nonisolated static func importCopy(of source: URL, into directory: URL = defaultDirectory) throws -> URL {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try prepare(directory)
         let ext = source.pathExtension.isEmpty ? "bin" : source.pathExtension.lowercased()
         let dest = directory.appendingPathComponent("\(UUID().uuidString).\(ext)")
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
         try FileManager.default.copyItem(at: source, to: dest)
         return dest
+    }
+
+    /// Create the uploads folder, excluded from iCloud/iTunes backup (copies are temporary).
+    public nonisolated static func prepare(_ directory: URL) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var dir = directory
+        try dir.setResourceValues(values)
     }
 
     private func fileURL(_ r: PendingUpload) -> URL { directory.appendingPathComponent(r.filePath) }
@@ -131,7 +145,7 @@ public final class UploadCoordinator {
         records.append(r)
         persist()
         do {
-            r.taskId = try transport.startUpload(file: fileURL(r), to: uploadURL, contentType: contentType)
+            r.taskId = try transport.startUpload(file: fileURL(r), to: uploadURL, contentType: contentType, jobId: jobId)
         } catch {
             markInterrupted(jobId)
             throw error
@@ -142,14 +156,16 @@ public final class UploadCoordinator {
 
     // MARK: Session callbacks
 
-    public func taskProgressed(taskId: Int, fraction: Double) {
-        guard let r = records.first(where: { $0.taskId == taskId }) else { return }
+    /// `jobId` is the task's `taskDescription`; tasks without one (or for a record we no longer
+    /// have, or one already given up) are ignored.
+    public func taskProgressed(jobId: String?, fraction: Double) {
+        guard let r = activeRecord(jobId) else { return }
         progress[r.jobId] = min(max(fraction, 0), 1)
     }
 
     /// The PUT ended. `failed` is a transport error; `statusCode` the storage answer.
-    public func taskFinished(taskId: Int, statusCode: Int?, failed: Bool) async {
-        guard let r = records.first(where: { $0.taskId == taskId }) else { return }
+    public func taskFinished(jobId: String?, statusCode: Int?, failed: Bool) async {
+        guard let r = activeRecord(jobId) else { return }
         progress[r.jobId] = nil
         if failed || !(200..<300).contains(statusCode ?? 0) {
             markInterrupted(r.jobId)
@@ -165,8 +181,8 @@ public final class UploadCoordinator {
     public func reconcile() async {
         guard !reconciled else { return }
         reconciled = true
-        let live = await transport.liveTaskIDs()
-        for r in records where r.taskId.map({ !live.contains($0) }) ?? true {
+        let live = await transport.liveUploadJobIds()
+        for r in records where !live.contains(r.jobId) {
             await startJob(r, showOnlyOn409: true)
         }
     }
@@ -235,12 +251,32 @@ public final class UploadCoordinator {
         finish(jobId)
     }
 
+    // MARK: Sign-out
+
+    /// Forget every upload: cancel the PUTs, delete the copies and `pending.json`.
+    public func reset() {
+        transport.cancelAll()
+        records = []
+        interruptedUploads = []
+        progress = [:]
+        errorMessage = nil
+        try? FileManager.default.removeItem(at: directory)
+    }
+
     // MARK: Bookkeeping
 
+    private func activeRecord(_ jobId: String?) -> PendingUpload? {
+        guard let jobId, !interruptedUploads.contains(where: { $0.jobId == jobId }) else { return nil }
+        return records.first { $0.jobId == jobId }
+    }
+
     private func markInterrupted(_ jobId: String) {
-        guard let r = records.first(where: { $0.jobId == jobId }),
+        guard var r = records.first(where: { $0.jobId == jobId }),
               !interruptedUploads.contains(where: { $0.jobId == jobId }) else { return }
         progress[jobId] = nil
+        // Its task is over (or never started): the identifier may be reused by a later task.
+        r.taskId = nil
+        update(r)
         interruptedUploads.append(r)
     }
 
