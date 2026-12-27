@@ -1,0 +1,11 @@
+{
+  "title": "Sample job",
+  "source_lang": "ru",
+  "target_lang": "zh",
+  "segments": [
+    { "start_s": 0.5, "end_s": 3.0, "speaker": "A", "source_text": "Привет, добро пожаловать.", "draft_text": "你好，欢迎。", "final_text": "你好，欢迎收听。" },
+    { "start_s": 3.2, "end_s": 6.0, "speaker": "A", "source_text": "Сегодня мы поговорим о языках.", "draft_text": "今天我们来谈谈语言。", "final_text": "今天我们来聊聊语言。" },
+    { "start_s": 6.4, "end_s": 9.0, "speaker": "B", "source_text": "Этот иероглиф редкий.", "draft_text": "这个字很少见：𠀋 字", "final_text": "这个字很少见：𠀋 字" },
+    { "start_s": 9.4, "end_s": 11.8, "speaker": "B", "source_text": "Спасибо, что слушаете.", "draft_text": "谢谢你的收听。", "final_text": "谢谢大家收听。" }
+  ]
+}
