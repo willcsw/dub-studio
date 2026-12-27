@@ -124,6 +124,13 @@ public struct JobSummary: Codable, Sendable, Hashable {
         case currentStep = "current_step", failedStep = "failed_step"
     }
 
+    public init(id: String, createdAt: String, createdBy: String?, title: String, sourceLang: String,
+                targetLang: String, status: String, durationS: Double?, currentStep: String?, failedStep: String?) {
+        self.id = id; self.createdAt = createdAt; self.createdBy = createdBy; self.title = title
+        self.sourceLang = sourceLang; self.targetLang = targetLang; self.status = status
+        self.durationS = durationS; self.currentStep = currentStep; self.failedStep = failedStep
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -359,4 +366,9 @@ public struct AppConfig: Codable, Sendable, Hashable {
     public var maxUploadMb: Double
     public var maxDurationMin: Double
     public var minAppVersion: String
+
+    public init(languages: [LanguageOption], maxUploadMb: Double, maxDurationMin: Double, minAppVersion: String) {
+        self.languages = languages; self.maxUploadMb = maxUploadMb
+        self.maxDurationMin = maxDurationMin; self.minAppVersion = minAppVersion
+    }
 }

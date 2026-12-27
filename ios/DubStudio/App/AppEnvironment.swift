@@ -8,6 +8,10 @@ final class AppEnvironment {
 
     let base: URL
     let session: SessionStore
+    /// The app's API client (the one `session` routes 401s for).
+    let api: any DubAPI
+    /// Background uploads (survive the app being suspended or killed).
+    let uploads: UploadCoordinator
 
     init() {
         var base = Self.productionBase
@@ -18,7 +22,11 @@ final class AppEnvironment {
         #endif
         self.base = base
         session = SessionStore(tokens: KeychainTokenStore(), cache: Cache())
-        session.connect(base: base)
+        api = session.connect(base: base)
+        // Wire the background session at launch so its pending events reach the coordinator.
+        uploads = UploadCoordinator(api: api, transport: Uploader.shared)
+        Uploader.shared.coordinator = uploads
+        Uploader.shared.activate()
     }
 
     /// Launch work: restore the session; in Debug, `-uiTestToken <t>` signs in directly.
