@@ -64,7 +64,7 @@ async function fetchSource(ctx: StepContext): Promise<StepResult> {
   const id = youtubeId(job.source_url ?? "");
   if (!id) throw new PipelineError("This job's video link isn't a YouTube video link.");
   const audio = await fetchYoutubeAudio(id, {
-    token: process.env.APIFY_TOKEN ?? "",
+    token: (process.env.APIFY_TOKEN ?? "").trim(),
     maxBytes: MAX_SOURCE_BYTES,
     maxSeconds: config.maxDurationMin * 60,
     deadline: ctx.deadline - 30_000,
