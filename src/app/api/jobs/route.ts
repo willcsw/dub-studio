@@ -1,20 +1,32 @@
 import { isLanguage } from "@/config/languages";
-import { config } from "@/config/pipeline";
+import { config, type StepName } from "@/config/pipeline";
 import { json, readJson, withSession } from "@/lib/api";
+import { stepInfo } from "@/lib/app-config";
 import { createJob } from "@/lib/jobs";
+import type { StepStatus } from "@/lib/pipeline/types";
 import { bucket, db, must } from "@/lib/supabase";
 
 /** List recent jobs. */
 export const GET = withSession(async () => {
-  const jobs = must(
+  const jobs = (must(
     await db()
       .from("dub_jobs")
       .select("id, created_at, created_by, title, source_lang, target_lang, status, duration_s")
       .neq("status", "uploading")
       .order("created_at", { ascending: false })
       .limit(100),
-  );
-  return json({ jobs });
+  ) ?? []);
+  const steps = jobs.length
+    ? (must(
+        await db()
+          .from("dub_steps")
+          .select("job_id, step, status, position")
+          .in("job_id", jobs.map((j) => j.id)),
+      ) as { job_id: string; step: StepName; status: StepStatus; position: number }[])
+    : [];
+  return json({
+    jobs: jobs.map((j) => ({ ...j, ...stepInfo(steps.filter((s) => s.job_id === j.id)) })),
+  });
 });
 
 const MAX_UPLOAD_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB ?? 50);
