@@ -311,6 +311,10 @@ public struct Member: Codable, Sendable, Hashable {
         case id, email, name, role
         case createdAt = "created_at"
     }
+
+    public init(id: String, email: String, name: String, role: String, createdAt: String) {
+        self.id = id; self.email = email; self.name = name; self.role = role; self.createdAt = createdAt
+    }
 }
 
 /// `GET /api/me` → `{ me }`. memberId/email are null only for legacy passcode sessions.
@@ -319,6 +323,10 @@ public struct Me: Codable, Sendable, Hashable {
     public var email: String?
     public var name: String
     public var role: String
+
+    public init(memberId: String?, email: String?, name: String, role: String) {
+        self.memberId = memberId; self.email = email; self.name = name; self.role = role
+    }
 }
 
 public struct LanguageOption: Codable, Sendable, Hashable {
