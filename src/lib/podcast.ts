@@ -2,11 +2,13 @@
  * Podcast links: turn an RSS feed, Apple Podcasts link or direct audio link
  * into a list of episodes, and copy an episode's audio into storage.
  *
- * Sites that need a special downloader (YouTube, Xiaoyuzhou, Spotify) are not
+ * YouTube videos are downloaded later, by the Transcribe step (lib/youtube.ts).
+ * Other sites that need a special downloader (Xiaoyuzhou, Spotify) are not
  * supported: download the audio there and upload the file instead.
  */
 import { XMLParser } from "fast-xml-parser";
 import { PipelineError } from "@/lib/errors";
+import { isYoutubeLink, watchUrl, youtubeId, youtubeInfo } from "@/lib/youtube";
 
 export type Episode = {
   title: string;
@@ -52,7 +54,7 @@ function unsupportedSite(url: URL): string | null {
   if (/(^|\.)spotify\.com$/.test(h)) {
     return "Spotify audio is copy-protected and can't be downloaded. Look for the same show's RSS feed or Apple Podcasts link.";
   }
-  if (/(^|\.)(youtube\.com|youtu\.be|xiaoyuzhoufm\.com|ximalaya\.com|bilibili\.com)$/.test(h)) {
+  if (/(^|\.)(xiaoyuzhoufm\.com|ximalaya\.com|bilibili\.com)$/.test(h)) {
     return "This site needs a special downloader that can't run here. Save the audio on your computer and upload the file instead.";
   }
   return null;
@@ -191,6 +193,12 @@ async function resolveApple(url: URL): Promise<ResolvedLink> {
 /** Turn a link into a list of episodes (newest first, as the feed lists them). */
 export async function resolveLink(raw: string): Promise<ResolvedLink> {
   const url = checkUrl(raw);
+  if (isYoutubeLink(raw)) {
+    const id = youtubeId(raw);
+    if (!id) throw new PipelineError("Paste a link to a single video, not a YouTube playlist or channel.");
+    const info = await youtubeInfo(id);
+    return { show: info.channel, episodes: [{ title: info.title, audioUrl: watchUrl(id), durationS: null, sizeBytes: null, published: null }] };
+  }
   const unsupported = unsupportedSite(url);
   if (unsupported) throw new PipelineError(unsupported);
   if (url.hostname === "podcasts.apple.com") return resolveApple(url);

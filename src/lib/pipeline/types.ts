@@ -22,6 +22,7 @@ export type Job = {
   output_path: string | null;
   lease_until: string | null;
   run_token: string | null;
+  source_url: string | null;
 };
 
 export type Step = {

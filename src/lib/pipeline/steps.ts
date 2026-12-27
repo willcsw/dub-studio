@@ -15,6 +15,7 @@ import type { Glossary, SegmentRow, StepContext, StepResult } from "@/lib/pipeli
 import { bucket, db, must } from "@/lib/supabase";
 import { pcmToMp3 } from "@/lib/mp3";
 import { pcmSeconds, pcmToWav, wavPcm } from "@/lib/wav";
+import { fetchYoutubeAudio, youtubeId } from "@/lib/youtube";
 
 const sec = (n: number | string | null) => Number(n ?? 0);
 const now = () => new Date().toISOString();
@@ -55,9 +56,40 @@ function hasTime(ctx: StepContext, neededMs: number) {
 /* 1. Transcribe                                                        */
 /* ------------------------------------------------------------------ */
 
+const MAX_SOURCE_BYTES = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB ?? 50) * 1024 * 1024;
+
+/** First part of Transcribe for a YouTube job: download the audio into storage. */
+async function fetchSource(ctx: StepContext): Promise<StepResult> {
+  const { job } = ctx;
+  const id = youtubeId(job.source_url ?? "");
+  if (!id) throw new PipelineError("This job's video link isn't a YouTube video link.");
+  const audio = await fetchYoutubeAudio(id, {
+    token: process.env.APIFY_TOKEN ?? "",
+    maxBytes: MAX_SOURCE_BYTES,
+    maxSeconds: config.maxDurationMin * 60,
+    deadline: ctx.deadline - 30_000,
+  });
+  const path = `jobs/${job.id}/original.${audio.ext}`;
+  must(await bucket().upload(path, audio.bytes, { contentType: audio.contentType, upsert: true }));
+  must(
+    await db()
+      .from("dub_jobs")
+      .update({
+        original_path: path,
+        original_name: audio.fileName,
+        original_mime: audio.contentType,
+        original_bytes: audio.bytes.byteLength,
+        duration_s: audio.durationS,
+      })
+      .eq("id", job.id),
+  );
+  return { done: false, meta: { source: "youtube", downloaded_bytes: audio.bytes.byteLength } };
+}
+
 async function runTranscribe(ctx: StepContext): Promise<StepResult> {
   const { job } = ctx;
   if (!job.original_path) throw new PipelineError("No uploaded file for this job.");
+  if (job.source_url && job.original_bytes == null) return fetchSource(ctx);
 
   const signed = must(await bucket().createSignedUrl(job.original_path, 3600)) as { signedUrl: string };
   const result = await transcribe(signed.signedUrl, languages[job.source_lang].sttCode);

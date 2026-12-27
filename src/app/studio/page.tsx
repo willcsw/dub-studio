@@ -205,7 +205,7 @@ export default function StudioPage() {
             ) : (
               <div className="space-y-3">
                 <div>
-                  <label htmlFor="link" className="text-sm font-medium">RSS feed, Apple Podcasts or audio link</label>
+                  <label htmlFor="link" className="text-sm font-medium">YouTube, RSS feed, Apple Podcasts or audio link</label>
                   <div className="mt-1 flex gap-2">
                     <input
                       id="link"
@@ -218,7 +218,7 @@ export default function StudioPage() {
                     <button type="button" className={btn.secondary} onClick={findEpisodes} disabled={!!busy}>Find</button>
                   </div>
                   <p className="mt-1 text-xs text-slate-500">
-                    YouTube, Xiaoyuzhou and Spotify links can&apos;t be downloaded here; upload the audio file instead.
+                    YouTube videos are downloaded when the job starts. Xiaoyuzhou and Spotify links can&apos;t be downloaded here; upload the audio file instead.
                   </p>
                 </div>
                 {resolved && (

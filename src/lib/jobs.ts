@@ -11,9 +11,11 @@ export async function createJob(opts: {
   targetLang: LanguageCode;
   fileName: string;
   contentType: string;
-  size: number;
+  size: number | null;
   durationS: number | null;
   ext: string;
+  /** A link Transcribe downloads the audio from (YouTube) instead of an upload. */
+  sourceUrl?: string;
 }): Promise<{ id: string; path: string }> {
   const job = must(
     await db()
@@ -28,6 +30,7 @@ export async function createJob(opts: {
         original_mime: opts.contentType,
         original_bytes: opts.size,
         duration_s: opts.durationS,
+        source_url: opts.sourceUrl ?? null,
       })
       .select("id")
       .single(),

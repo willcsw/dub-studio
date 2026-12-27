@@ -113,6 +113,14 @@ export default function JobPage() {
               {src.label} → {tgt.label}
               {job.duration_s ? ` · ${formatTime(job.duration_s)}` : ""}
               {job.created_by ? ` · by ${job.created_by}` : ""}
+              {job.source_url ? (
+                <>
+                  {" · "}
+                  <a href={job.source_url} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">
+                    YouTube
+                  </a>
+                </>
+              ) : null}
             </p>
           </div>
           <div className="flex items-center gap-3">

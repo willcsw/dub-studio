@@ -6,6 +6,7 @@ import { PipelineError } from "@/lib/errors";
 import { createJob } from "@/lib/jobs";
 import { downloadAudio } from "@/lib/podcast";
 import { bucket, db, must } from "@/lib/supabase";
+import { watchUrl, youtubeId } from "@/lib/youtube";
 
 // Downloading a long episode and storing it can take a while.
 export const maxDuration = 300;
@@ -24,6 +25,26 @@ export const POST = withSession(async (request, _ctx, session) => {
   }
   if (durationS !== null && Number.isFinite(durationS) && durationS > config.maxDurationMin * 60) {
     return json({ error: `This episode is ${Math.round(durationS / 60)} minutes; the limit is ${config.maxDurationMin}.` }, 400);
+  }
+
+  // YouTube audio is downloaded by the Transcribe step, so the job can start now.
+  const videoId = youtubeId(audioUrl);
+  if (videoId) {
+    const job = await createJob({
+      title,
+      createdBy: session.name,
+      ownerId: session.memberId,
+      sourceLang: body.sourceLang,
+      targetLang: body.targetLang,
+      fileName: `${videoId}.m4a`,
+      contentType: "audio/mp4",
+      size: null,
+      durationS: null,
+      ext: "m4a",
+      sourceUrl: watchUrl(videoId),
+    });
+    await startRunning(job.id);
+    return json({ id: job.id });
   }
 
   let audio;
