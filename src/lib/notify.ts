@@ -5,6 +5,7 @@
  * Resend account (free plan) is shared with another project.
  */
 import { splitBody } from "@/lib/mentions";
+import { isTestMode } from "@/lib/test-mode";
 
 export const NOTIFY_TOPIC = "dub-notify";
 export const DAILY_CAP = 60;
@@ -92,6 +93,10 @@ ${ctx.body ? `<p style="margin:0 0 20px;white-space:pre-wrap">${renderBody(ctx.b
 }
 
 export async function enqueueNotify(e: Omit<NotifyEvent, "id">) {
+  if (isTestMode()) {
+    console.log(`[notify:test] ${e.kind} ${e.threadId}`);
+    return;
+  }
   try {
     const { send } = await import("@vercel/queue");
     const event: NotifyEvent = { ...e, id: crypto.randomUUID() };

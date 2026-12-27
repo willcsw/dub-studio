@@ -9,6 +9,8 @@ import { config } from "@/config/pipeline";
 import { claudeJson } from "@/lib/providers/claude";
 import { createChain, llmOrder, type Link, type LinkName, type ModelAnswer } from "@/lib/providers/chain";
 import { TOKENDOCK, deepseekJson } from "@/lib/providers/deepseek";
+import { fakeLlmJson } from "@/lib/providers/fakes";
+import { isTestMode } from "@/lib/test-mode";
 import type { JsonSchema } from "@/lib/providers/schema";
 
 const run = createChain();
@@ -22,6 +24,7 @@ export async function llmJson<T>(opts: {
   prompt: string;
   schema: JsonSchema;
 }): Promise<ModelAnswer<T>> {
+  if (isTestMode()) return fakeLlmJson<T>(opts);
   const deepseekModel = opts.task === "review" ? config.deepseekReviewModel : config.deepseekTranslateModel;
   const calls: Record<LinkName, () => Promise<ModelAnswer<T>>> = {
     "tokendock-kimi": () => deepseekJson<T>({ ...opts, model: process.env.TOKENDOCK_KIMI_MODEL!.trim(), endpoint: TOKENDOCK() }),

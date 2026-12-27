@@ -1,5 +1,7 @@
 /** ElevenLabs speech-to-text and text-to-speech over plain fetch. */
 import { config } from "@/config/pipeline";
+import { fakeSpeak, fakeTranscribe } from "@/lib/providers/fakes";
+import { isTestMode } from "@/lib/test-mode";
 import { PipelineError, isRetryableStatus, retryAfterMs } from "@/lib/errors";
 
 const BASE = (process.env.ELEVENLABS_BASE_URL ?? "https://api.elevenlabs.io").replace(/\/$/, "");
@@ -48,6 +50,7 @@ export type SttResult = {
 
 /** Transcribe a file ElevenLabs downloads from `sourceUrl` (a signed URL). */
 export async function transcribe(sourceUrl: string, languageCode: string): Promise<SttResult> {
+  if (isTestMode()) return fakeTranscribe(sourceUrl, languageCode);
   const form = new FormData();
   form.set("model_id", config.sttModel);
   form.set("source_url", sourceUrl);
@@ -67,6 +70,7 @@ export async function speak(opts: {
   previousText?: string;
   nextText?: string;
 }): Promise<Uint8Array> {
+  if (isTestMode()) return fakeSpeak();
   const res = await call(
     `/v1/text-to-speech/${encodeURIComponent(opts.voiceId)}?output_format=pcm_${config.sampleRate}`,
     {

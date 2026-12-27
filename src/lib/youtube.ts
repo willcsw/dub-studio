@@ -4,6 +4,8 @@
  * Apify's servers and keeps the file in the run's key-value store.
  */
 import { PipelineError, isRetryableStatus } from "@/lib/errors";
+import { fakeYoutubeAudio, fakeYoutubeInfo } from "@/lib/providers/fakes";
+import { isTestMode } from "@/lib/test-mode";
 
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -50,6 +52,7 @@ export const watchUrl = (id: string) => `https://www.youtube.com/watch?v=${id}`;
 
 /** Title and channel from YouTube's public oEmbed endpoint (no length). */
 export async function youtubeInfo(id: string, fetchFn: FetchLike = fetch): Promise<{ title: string; channel: string | null }> {
+  if (isTestMode()) return fakeYoutubeInfo();
   const url = new URL("https://www.youtube.com/oembed");
   url.searchParams.set("url", watchUrl(id));
   url.searchParams.set("format", "json");
@@ -78,6 +81,7 @@ export async function fetchYoutubeAudio(
   id: string,
   opts: { token: string; maxBytes: number; maxSeconds: number; deadline: number; fetchFn?: FetchLike },
 ) {
+  if (isTestMode()) return fakeYoutubeAudio(id);
   const fetchFn = opts.fetchFn ?? fetch;
   if (!opts.token) throw new PipelineError("YouTube downloads aren't set up: APIFY_TOKEN is missing.");
   const headers = { authorization: `Bearer ${opts.token}`, "content-type": "application/json" };
