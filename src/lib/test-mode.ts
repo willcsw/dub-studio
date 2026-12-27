@@ -5,12 +5,15 @@
  * stray call to a provider or queue host throw.
  */
 const LOCAL_SUPABASE = "http://127.0.0.1:54321";
-const BLOCKED_SUFFIXES = ["elevenlabs.io", "anthropic.com", "deepseek.com", "apify.com", "resend.com", "tokendockhq.com", "youtube.com"];
+const BLOCKED_SUFFIXES = ["elevenlabs.io", "anthropic.com", "deepseek.com", "apify.com", "resend.com", "tokendockhq.com", "youtube.com", "supabase.co"];
 
 export function isTestMode(env: Record<string, string | undefined> = process.env): boolean {
-  const on = env.DUB_TEST_MODE === "1" && !env.VERCEL && !!env.SUPABASE_URL?.startsWith(LOCAL_SUPABASE);
-  if (on && env === process.env) installTestFetchGuard();
-  return on;
+  return env.DUB_TEST_MODE === "1" && !env.VERCEL && !!env.SUPABASE_URL?.startsWith(LOCAL_SUPABASE);
+}
+
+/** Install the fetch guard when process.env is in test mode. Cheap; call early (see supabase.ts). */
+export function ensureTestGuard(): void {
+  if (isTestMode()) installTestFetchGuard();
 }
 
 const GUARDED = Symbol.for("dub.testFetchGuard");
