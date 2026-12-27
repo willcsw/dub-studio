@@ -42,6 +42,22 @@ final class LockedTokenStore: TokenStore {
         #expect(store.state == .signedIn(Me(memberId: "m1", email: "a@b.test", name: "Ann", role: "member")))
     }
 
+    /// A Retry in flight must not look like "signed out, no retry" (that flashes the sign-in screen).
+    @Test func needsRetryStaysSetWhileRetryIsInFlight() async throws {
+        let online = OnlineFlag()
+        let stub = Stub { _, _ in online.value ? .json(200, meJSON) : .failure(.notConnectedToInternet) }
+        let (store, _, _) = makeStore(stub, token: "tok")
+        await store.restore()
+        #expect(store.needsRetry)
+        online.value = true
+        let task = Task { await store.restore() }
+        await Task.yield()
+        #expect(store.needsRetry || store.state != .signedOut)
+        await task.value
+        #expect(!store.needsRetry)
+        #expect(store.state != .signedOut)
+    }
+
     @Test func offlineWithCachedMeStaysSignedIn() async throws {
         let stub = Stub { _, _ in .failure(.notConnectedToInternet) }
         let tokens = MemoryTokenStore("tok")

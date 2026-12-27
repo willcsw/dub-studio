@@ -89,7 +89,12 @@ struct SignInView: View {
                 .padding(12)
                 .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 10))
                 .disabled(model.isBusy)
-                .onChange(of: model.code) { _, _ in Task { await model.submitIfComplete() } }
+                .onChange(of: model.code) { _, _ in
+                    Task {
+                        await model.submitIfComplete()
+                        if model.errorMessage != nil { focus = .code }
+                    }
+                }
                 .accessibilityIdentifier("codeField")
             if model.isBusy { ProgressView() }
             Button("Use a different email") { model.changeEmail(); focus = .email }

@@ -55,32 +55,37 @@ public final class SessionStore {
 
     /// At launch: signed in from the cached `me` if a token exists, then refresh `me` and the token.
     public func restore() async {
-        needsRetry = false
+        // `needsRetry` keeps its value until this resolves, so a Retry in flight never
+        // flashes the sign-in screen.
+        needsRetry = await resolveRestore()
+    }
+
+    /// Returns whether the UI should offer Retry.
+    private func resolveRestore() async -> Bool {
         switch tokens.lookup() {
         case .none:
             state = .signedOut
-            return
+            return false
         case .unavailable:
             state = .signedOut
-            needsRetry = true   // maybe not yet unlocked: keep the token, try again later
-            return
+            return true   // maybe not yet unlocked: keep the token, try again later
         case .found:
             break
         }
         if let (me, _) = await cache.load(Me.self, key: Self.meKey) { state = .signedIn(me) }
-        guard let api else { return }
+        guard let api else { return false }
         do {
             let me = try await api.me()
-            guard tokens.get() != nil else { return }   // signed out meanwhile
+            guard tokens.get() != nil else { return false }   // signed out meanwhile
             state = .signedIn(me)
             await cache.save(me, key: Self.meKey)
         } catch {
             // 401 already signed out via handleUnauthorized. Otherwise keep any cached state;
             // with none, offer Retry rather than the sign-in screen.
-            if state == .signedOut, tokens.get() != nil { needsRetry = true }
-            return
+            return state == .signedOut && tokens.get() != nil
         }
         await refreshIfNeeded()
+        return false
     }
 
     /// Store the token from `verify` (or `-uiTestToken`) and load who it belongs to.

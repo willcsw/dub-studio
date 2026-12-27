@@ -8,7 +8,9 @@ public final class SettingsModel {
 
     public let name: String
     public let email: String?
-    public var deleteConfirmation = ""
+    public var deleteConfirmation = "" {
+        didSet { if deleteConfirmation != oldValue { deleteError = nil } }
+    }
     public private(set) var isDeleting = false
     public private(set) var deleteError: String?
 
