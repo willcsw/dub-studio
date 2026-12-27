@@ -179,7 +179,7 @@ const glossarySchema = {
 };
 
 /** One pass over the whole transcript: what it's about, and how to render every name and term. */
-async function buildGlossary(job: StepContext["job"], segs: SegmentRow[]): Promise<Glossary> {
+async function buildGlossary(job: StepContext["job"], segs: SegmentRow[]): Promise<{ value: Glossary; model: string }> {
   const src = languages[job.source_lang];
   const tgt = languages[job.target_lang];
   return llmJson<Glossary>({
@@ -214,9 +214,11 @@ async function runTranslate(ctx: StepContext): Promise<StepResult> {
   const tgt = languages[job.target_lang];
 
   // First a glossary, saved as its own checkpoint before any line is translated.
+  const models = new Set((ctx.meta.models as string[] | undefined) ?? []);
   const glossary = ctx.meta.glossary as Glossary | undefined;
   if (!glossary) {
-    return { done: false, meta: { glossary: await buildGlossary(job, segs) } };
+    const built = await buildGlossary(job, segs);
+    return { done: false, meta: { glossary: built.value, models: [...models.add(built.model)] } };
   }
 
   const system = `You translate transcripts for voice-over dubbing, from ${src.promptName} into ${tgt.promptName}.
@@ -233,8 +235,8 @@ The translation will be spoken by a text-to-speech voice over the original video
 
   for (;;) {
     const todo = segs.filter((s) => s.draft_text === null);
-    if (todo.length === 0) return { done: true, meta: { lines: segs.length, terms: glossary.terms.length } };
-    if (!hasTime(ctx, 120_000)) return { done: false, meta: { remaining: todo.length } };
+    if (todo.length === 0) return { done: true, meta: { lines: segs.length, terms: glossary.terms.length, models: [...models] } };
+    if (!hasTime(ctx, 120_000)) return { done: false, meta: { remaining: todo.length, models: [...models] } };
 
     const batch = todo.slice(0, config.batchSize);
     const before = segs.filter((s) => s.idx < batch[0].idx && s.draft_text).slice(-3);
@@ -248,13 +250,14 @@ The translation will be spoken by a text-to-speech voice over the original video
       })),
     });
 
-    const out = await llmJson<{ translations: { id: number; text: string }[] }>({
+    const { value: out, model } = await llmJson<{ translations: { id: number; text: string }[] }>({
       task: "translate",
       system,
       context: transcriptContext(segs),
       prompt,
       schema: translateSchema,
     });
+    models.add(model);
 
     const byId = new Map(out.translations.map((t) => [t.id, t.text.trim()]));
     const missing = batch.filter((s) => !byId.has(s.idx));
@@ -316,6 +319,7 @@ Then give one verdict per line:
 
 Only change lines that need it. Return every line you were given, by id.${glossaryText(await savedGlossary(job.id))}`;
 
+  const models = new Set((ctx.meta.models as string[] | undefined) ?? []);
   let flagged = 0;
   let fixed = 0;
   for (;;) {
@@ -328,10 +332,11 @@ Only change lines that need it. Return every line you were given, by id.${glossa
           ok: all.filter((s) => s.review_status === "ok").length,
           fixed: all.filter((s) => s.review_status === "fixed").length,
           flagged: all.filter((s) => s.review_status === "flagged").length,
+          models: [...models],
         },
       };
     }
-    if (!hasTime(ctx, 150_000)) return { done: false, meta: { remaining: todo.length, fixed, flagged } };
+    if (!hasTime(ctx, 150_000)) return { done: false, meta: { remaining: todo.length, fixed, flagged, models: [...models] } };
 
     const batch = todo.slice(0, config.batchSize);
     const neighbours = (s: SegmentRow, d: number) => segs.find((x) => x.idx === s.idx + d);
@@ -349,9 +354,10 @@ Only change lines that need it. Return every line you were given, by id.${glossa
       })),
     });
 
-    const out = await llmJson<{
+    const { value: out, model } = await llmJson<{
       reviews: { id: number; verdict: "ok" | "fixed" | "flagged"; text: string; note: string }[];
     }>({ task: "review", system, context: transcriptContext(segs), prompt, schema: reviewSchema });
+    models.add(model);
 
     const byId = new Map(out.reviews.map((r) => [r.id, r]));
     if (!batch.some((s) => byId.has(s.idx))) throw new PipelineError("The model returned no reviews for this batch.", true);
@@ -440,7 +446,7 @@ async function runSynthesize(ctx: StepContext): Promise<StepResult> {
     if (todo.length === 0) {
       const voiced = segs.filter((s) => s.tts_status === "done");
       const overrun = voiced.filter((s) => sec(s.tts_duration_s) > sec(s.end_s) - sec(s.start_s) + 0.3);
-      return { done: true, meta: { lines: voiced.length, too_long: overrun.length } };
+      return { done: true, meta: { lines: voiced.length, too_long: overrun.length, model: config.ttsModel } };
     }
     if (!hasTime(ctx, 60_000)) return { done: false, meta: { remaining: todo.length } };
     const batch = todo.slice(0, Math.max(1, config.ttsConcurrency));

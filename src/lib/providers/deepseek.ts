@@ -11,6 +11,7 @@
  */
 import { PipelineError, isRetryableStatus, retryAfterMs } from "@/lib/errors";
 import { checkSchema, type JsonSchema } from "@/lib/providers/schema";
+import type { ModelAnswer } from "@/lib/providers/fallback";
 
 const API_URL = `${(process.env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com").replace(/\/$/, "")}/chat/completions`;
 
@@ -20,7 +21,7 @@ export async function deepseekJson<T>(opts: {
   context: string;
   prompt: string;
   schema: JsonSchema;
-}): Promise<T> {
+}): Promise<ModelAnswer<T>> {
   const apiKey = process.env.DEEPSEEK_API_KEY;
   if (!apiKey) throw new PipelineError("DEEPSEEK_API_KEY is not set");
 
@@ -62,13 +63,14 @@ ${JSON.stringify(opts.schema)}`;
   }
 
   const data = (await res.json()) as {
+    model?: string;
     choices?: { finish_reason: string; message: { content?: string | null } }[];
   };
   const choice = data.choices?.[0];
   if (!choice) throw new PipelineError("DeepSeek returned no answer.", true);
   if (choice.finish_reason === "length") throw new PipelineError("DeepSeek's reply was cut off (too long for one batch).", true);
   if (choice.finish_reason === "content_filter") {
-    throw new PipelineError("DeepSeek declined this content. Edit the lines or switch LLM_PROVIDER to claude.");
+    throw new PipelineError("DeepSeek declined this content. Edit the lines and retry.");
   }
 
   let parsed: unknown;
@@ -79,5 +81,5 @@ ${JSON.stringify(opts.schema)}`;
   }
   const problem = checkSchema(parsed, opts.schema);
   if (problem) throw new PipelineError(`DeepSeek's reply didn't match the expected format (${problem}).`, true);
-  return parsed as T;
+  return { value: parsed as T, model: data.model ?? opts.model };
 }

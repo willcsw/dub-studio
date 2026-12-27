@@ -6,6 +6,7 @@
  */
 import { config } from "@/config/pipeline";
 import { PipelineError, isRetryableStatus, retryAfterMs } from "@/lib/errors";
+import type { ModelAnswer } from "@/lib/providers/fallback";
 
 const API_URL = process.env.ANTHROPIC_BASE_URL
   ? `${process.env.ANTHROPIC_BASE_URL.replace(/\/$/, "")}/v1/messages`
@@ -21,7 +22,7 @@ export async function claudeJson<T>(opts: {
   schema: JsonSchema;
   effort: string;
   signal?: AbortSignal;
-}): Promise<T> {
+}): Promise<ModelAnswer<T>> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new PipelineError("ANTHROPIC_API_KEY is not set");
 
@@ -65,6 +66,7 @@ export async function claudeJson<T>(opts: {
   }
 
   const msg = (await res.json()) as {
+    model?: string;
     stop_reason: string;
     stop_details?: { category?: string | null; explanation?: string } | null;
     content: { type: string; text?: string }[];
@@ -81,7 +83,8 @@ export async function claudeJson<T>(opts: {
   const text = msg.content.find((b) => b.type === "text")?.text;
   if (!text) throw new PipelineError("Claude returned no text.", true);
   try {
-    return JSON.parse(text) as T;
+    // With server-side fallback the reply may come from another Claude model.
+    return { value: JSON.parse(text) as T, model: msg.model ?? config.claudeModel };
   } catch {
     throw new PipelineError("Claude returned invalid JSON.", true);
   }

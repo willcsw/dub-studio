@@ -7,9 +7,17 @@ import { STEP_LABELS } from "@/config/pipeline";
 import { Header, JobBadge, StepDot, btn, formatTime } from "@/components/ui";
 import { TranscriptDoc } from "./TranscriptDoc";
 import type { Glossary, Job, SegmentRow, Step } from "@/lib/pipeline/types";
+import { creditText, jobCredits, modelsLabel } from "@/lib/models";
 
 type Data = { job: Job; steps: Step[]; segments: SegmentRow[] };
 
+
+/** " · by <model>" when the step recorded which model did it. */
+function by(step: Step): string {
+  const m = step.meta as { model?: string; models?: string[] };
+  const models = m.models ?? m.model;
+  return models && models.length ? ` · by ${modelsLabel(models)}` : "";
+}
 
 function stepSummary(step: Step): string {
   const m = step.meta as Record<string, number | string | undefined>;
@@ -17,13 +25,13 @@ function stepSummary(step: Step): string {
   if (step.status !== "done") return "";
   switch (step.step) {
     case "transcribe":
-      return `${m.lines} lines${m.duration_s ? ` · ${formatTime(m.duration_s as number)}` : ""}`;
+      return `${m.lines} lines${m.duration_s ? ` · ${formatTime(m.duration_s as number)}` : ""}${by(step)}`;
     case "translate":
-      return `${m.lines} lines${m.terms ? ` · ${m.terms} glossary terms` : ""}`;
+      return `${m.lines} lines${m.terms ? ` · ${m.terms} glossary terms` : ""}${by(step)}`;
     case "review":
-      return `${m.ok ?? 0} ok · ${m.fixed ?? 0} fixed · ${m.flagged ?? 0} flagged`;
+      return `${m.ok ?? 0} ok · ${m.fixed ?? 0} fixed · ${m.flagged ?? 0} flagged${by(step)}`;
     case "synthesize":
-      return `${m.lines} lines voiced${m.too_long ? ` · ${m.too_long} run long` : ""}`;
+      return `${m.lines} lines voiced${m.too_long ? ` · ${m.too_long} run long` : ""}${by(step)}`;
     case "assemble":
       return `${m.length_s}s track${m.max_delay_s ? ` · up to ${m.max_delay_s}s behind` : ""}`;
   }
@@ -100,6 +108,7 @@ export default function JobPage() {
   const src = languages[job.source_lang];
   const tgt = languages[job.target_lang];
   const glossary = steps.find((s) => s.step === "translate")?.meta.glossary as Glossary | undefined;
+  const credits = jobCredits(Object.fromEntries(steps.map((s) => [s.step, s.meta])));
 
   return (
     <>
@@ -222,6 +231,7 @@ export default function JobPage() {
               <a className="text-indigo-600 hover:underline" href={exportUrl("txt", "target")}>{tgt.label} TXT</a>
               <a className="text-indigo-600 hover:underline" href={exportUrl("json", "source")}>JSON (both)</a>
             </div>
+            <p className="mt-2 text-xs text-slate-500">{creditText(credits, "target")}</p>
           </div>
           <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
             <h2 className="font-semibold">Dubbed audio · {tgt.label}</h2>

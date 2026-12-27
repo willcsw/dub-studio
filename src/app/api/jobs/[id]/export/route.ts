@@ -1,4 +1,5 @@
 import { withSession } from "@/lib/api";
+import { creditText, jobCredits } from "@/lib/models";
 import { db, must } from "@/lib/supabase";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -26,6 +27,8 @@ export const GET = withSession<Ctx>(async (request, { params }) => {
     source_lang: string;
     target_lang: string;
   };
+  const steps = must(await db().from("dub_steps").select("step, meta").eq("job_id", id)) as { step: string; meta: Record<string, unknown> }[];
+  const credits = jobCredits(Object.fromEntries(steps.map((s) => [s.step, s.meta])));
   const rows: Row[] = [];
   for (let from = 0; ; from += 1000) {
     const page = must(
@@ -48,20 +51,26 @@ export const GET = withSession<Ctx>(async (request, { params }) => {
   let ext: string;
   if (format === "json") {
     body = JSON.stringify(
-      rows.map((r) => ({
-        id: r.idx,
-        start: Number(r.start_s),
-        end: Number(r.end_s),
-        source: r.source_text,
-        translation: r.final_text ?? r.draft_text,
-      })),
+      {
+        title: job.title,
+        source_lang: job.source_lang,
+        target_lang: job.target_lang,
+        models: credits,
+        lines: rows.map((r) => ({
+          id: r.idx,
+          start: Number(r.start_s),
+          end: Number(r.end_s),
+          source: r.source_text,
+          translation: r.final_text ?? r.draft_text,
+        })),
+      },
       null,
       2,
     );
     type = "application/json";
     ext = "json";
   } else if (format === "txt") {
-    body = rows.map(text).join("\n");
+    body = `${creditText(credits, lang)}\n\n${rows.map(text).join("\n")}`;
     type = "text/plain; charset=utf-8";
     ext = "txt";
   } else {
