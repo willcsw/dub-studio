@@ -3,7 +3,8 @@ import { bucket, db, must } from "@/lib/supabase";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** Redirect to a short-lived link: ?kind=original|output (add &download=1), or ?line=<idx>. */
+/** Redirect to a short-lived link: ?kind=original|output (add &download=1), or ?line=<idx>.
+ * Add &format=json to get {url, expiresAt} instead of a redirect (iOS app). */
 export const GET = withSession<Ctx>(async (request, { params }) => {
   const { id } = await params;
   const url = new URL(request.url);
@@ -32,5 +33,8 @@ export const GET = withSession<Ctx>(async (request, { params }) => {
   const signed = must(
     await bucket().createSignedUrl(path, 3600, downloadName ? { download: downloadName } : undefined),
   ) as { signedUrl: string };
+  if (url.searchParams.get("format") === "json") {
+    return json({ url: signed.signedUrl, expiresAt: new Date(Date.now() + 3600 * 1000).toISOString() });
+  }
   return Response.redirect(signed.signedUrl, 302);
 });
