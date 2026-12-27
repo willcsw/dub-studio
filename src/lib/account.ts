@@ -27,19 +27,20 @@ export function rewriteMentions(body: string, id: string): string {
 }
 
 /**
- * Delete an account. Every step is idempotent, so after a failure (thrown,
- * HTTP 500) calling again finishes the job; the removed row already blocks
- * sign-in in the meantime.
+ * Delete an account. Every step is idempotent, and `anonymise` (which marks
+ * the row removed) runs LAST: until it commits the member is still active, so
+ * after a failure (thrown, HTTP 500) the same session can call again and
+ * finish the job.
  */
 export async function deleteAccount(memberId: string, deps: AccountDeps): Promise<"deleted" | "last_admin"> {
   const m = await deps.member(memberId);
   if (!m) throw new Error("Member not found.");
   if (m.role === "admin" && !m.removed_at && (await deps.activeAdminCount()) <= 1) return "last_admin";
   await deps.deleteAttempts(m.email);
-  await deps.anonymise(memberId);
   await deps.renameJobsCreator(memberId);
   await deps.rewriteMentions(memberId);
   await deps.deleteAuthUser(memberId);
+  await deps.anonymise(memberId);
   return "deleted";
 }
 

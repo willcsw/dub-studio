@@ -32,10 +32,10 @@ test("deletes in the specified order, using the original email", async () => {
   assert.equal(await deleteAccount("m1", deps), "deleted");
   assert.deepEqual(calls, [
     "deleteAttempts:lena@example.com",
-    "anonymise",
     "renameJobsCreator",
     "rewriteMentions",
     "deleteAuthUser",
+    "anonymise",
   ]);
 });
 
@@ -60,6 +60,14 @@ test("a failing step rejects, and calling again completes", async () => {
   await assert.rejects(deleteAccount("m1", deps), /auth down/);
   assert.equal(await deleteAccount("m1", deps), "deleted");
   assert.equal(calls.filter((c) => c === "deleteAuthUser").length, 2);
+});
+
+test("a failure before anonymise leaves the member active; the retry anonymises", async () => {
+  const { deps, calls } = fake({ failAuthOnce: true });
+  await assert.rejects(deleteAccount("m1", deps), /auth down/);
+  assert.equal(calls.includes("anonymise"), false);
+  assert.equal(await deleteAccount("m1", deps), "deleted");
+  assert.equal(calls.filter((c) => c === "anonymise").length, 1);
 });
 
 test("unknown member throws", async () => {
