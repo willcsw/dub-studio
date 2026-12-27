@@ -275,6 +275,11 @@ func detail(status: String, steps: [Step], segments: [Segment] = [], outputPath:
     @Test func refreshesAMinuteBeforeExpiry() {
         let now = Date(timeIntervalSince1970: 1_000)
         #expect(SignedURL.refreshDelay(expiresAt: now.addingTimeInterval(3600), now: now) == 3540)
-        #expect(SignedURL.refreshDelay(expiresAt: now.addingTimeInterval(30), now: now) == 0)
+    }
+
+    @Test func refreshDelayIsFlooredAtFiveSeconds() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        #expect(SignedURL.refreshDelay(expiresAt: now.addingTimeInterval(30), now: now) == 5)
+        #expect(SignedURL.refreshDelay(expiresAt: now.addingTimeInterval(-100), now: now) == 5)
     }
 }

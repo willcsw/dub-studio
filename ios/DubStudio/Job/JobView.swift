@@ -10,7 +10,9 @@ struct JobView: View {
     let onDeleted: () -> Void
 
     @State private var model: JobModel
-    @State private var player: Player
+    /// Owned by `JobsSplitView` (one per selected job) so a detail view that is dropped and
+    /// re-attached (split ↔ collapsed) keeps playing; torn down when the selection changes.
+    let player: Player
     @State private var exports: Exports
     @State private var editing: EditLineModel?
     @State private var confirmDelete = false
@@ -18,13 +20,13 @@ struct JobView: View {
 
     private struct PollKey: Equatable { var active: Bool; var interval: Duration }
 
-    init(api: any DubAPI, cache: Cache, jobId: String, title: String,
+    init(api: any DubAPI, cache: Cache, jobId: String, player: Player,
          languageLabel: @escaping (String) -> String, onDeleted: @escaping () -> Void) {
         self.api = api
+        self.player = player
         self.languageLabel = languageLabel
         self.onDeleted = onDeleted
         _model = State(initialValue: JobModel(jobId: jobId, api: api, cache: cache))
-        _player = State(initialValue: Player(api: api, jobId: jobId, title: title, originalLanguage: "", dubbedLanguage: ""))
         _exports = State(initialValue: Exports(api: api, jobId: jobId))
     }
 
@@ -56,14 +58,15 @@ struct JobView: View {
                     editing.apply(poll: line)
                 }
             }
-            .onDisappear { player.tearDown() }
+            // Only pause: the view can disappear and come back with its state (split ↔ collapsed).
+            .onDisappear { player.pause() }
             .sheet(item: $editing) { edit in
                 EditLineView(model: edit) { saved in model.lineSaved(saved) }
             }
             .confirmationDialog("Delete this job, its transcript and all its audio?",
                                 isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
-                    Task { if await model.delete() { player.tearDown(); onDeleted() } }
+                    Task { if await model.delete() { onDeleted() } }
                 }
                 Button("Cancel", role: .cancel) {}
             }

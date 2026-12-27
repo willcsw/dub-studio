@@ -8,6 +8,8 @@ struct JobsSplitView: View {
     let me: Me
     @State private var list: JobsListModel
     @State private var selection: String?
+    /// The selected job's player. Replaced (and the old one torn down) only when the selection changes.
+    @State private var player: Player?
     @State private var showSettings = false
     @State private var showNewJob = false
     @State private var newJob: NewJobModel?
@@ -18,9 +20,21 @@ struct JobsSplitView: View {
         _list = State(initialValue: JobsListModel(api: env.api, cache: env.session.cache))
     }
 
+    /// Change the selected job: the old job's player stops for good, the new one gets its own.
+    private func select(_ id: String?) {
+        guard id != selection else { return }
+        player?.tearDown()
+        player = id.map { id in
+            Player(api: env.api, jobId: id, title: list.jobs.first(where: { $0.id == id })?.title ?? "",
+                   originalLanguage: "", dubbedLanguage: "")
+        }
+        selection = id
+    }
+
     var body: some View {
         NavigationSplitView {
-            JobsListView(model: list, uploads: env.uploads, selection: $selection)
+            JobsListView(model: list, uploads: env.uploads,
+                         selection: Binding(get: { selection }, set: { select($0) }))
                 .navigationTitle("Jobs")
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -36,11 +50,10 @@ struct JobsSplitView: View {
                     }
                 }
         } detail: {
-            if let id = selection {
-                JobView(api: env.api, cache: env.session.cache, jobId: id,
-                        title: list.jobs.first(where: { $0.id == id })?.title ?? "",
+            if let id = selection, let player, player.jobId == id {
+                JobView(api: env.api, cache: env.session.cache, jobId: id, player: player,
                         languageLabel: list.languageLabel) {
-                    selection = nil
+                    select(nil)
                     Task { await list.refresh() }
                 }
                 .id(id)
@@ -62,7 +75,7 @@ struct JobsSplitView: View {
                 NewJobView(model: newJob) { createdJobId in
                     Task {
                         await list.refresh()
-                        if let createdJobId { selection = createdJobId }
+                        if let createdJobId { select(createdJobId) }
                     }
                 }
             }

@@ -88,9 +88,12 @@ public func stepStatusText(_ step: Step) -> String {
 // MARK: - Signed URLs
 
 public enum SignedURL {
-    /// Seconds to wait before fetching a fresh signed URL: `lead` seconds before it expires.
+    /// Never refetch sooner than this, so a short-lived or already-expired URL can't spin.
+    public static let minimumRefreshDelay: TimeInterval = 5
+
+    /// Seconds to wait before fetching a fresh signed URL: `lead` seconds before it expires, at least 5 s.
     public static func refreshDelay(expiresAt: Date, now: Date = Date(), lead: TimeInterval = 60) -> TimeInterval {
-        max(0, expiresAt.timeIntervalSince(now) - lead)
+        max(minimumRefreshDelay, expiresAt.timeIntervalSince(now) - lead)
     }
 }
 

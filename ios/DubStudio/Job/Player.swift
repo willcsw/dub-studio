@@ -24,17 +24,25 @@ final class Player {
     private(set) var isLoading = false
     private(set) var currentTime: Double = 0
     private(set) var duration: Double = 0
-    var rate: Float = 1 { didSet { if isPlaying { player.rate = rate } } }
+    var rate: Float = 1 {
+        didSet {
+            if isPlaying { player.rate = rate }
+            updateNowPlaying()
+        }
+    }
     var errorMessage: String?
 
     @ObservationIgnored private let api: any DubAPI
-    @ObservationIgnored private let jobId: String
+    @ObservationIgnored let jobId: String
     @ObservationIgnored var title: String
     @ObservationIgnored var originalLanguage: String
     @ObservationIgnored var dubbedLanguage: String
 
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private var timeObserver: Any?
+    @ObservationIgnored private var interruptionToken: NSObjectProtocol?
+    /// Debug aid for the reversible tear-down: true while the periodic time observer is installed.
+    var isObservingTime: Bool { timeObserver != nil }
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
     @ObservationIgnored private var notificationTokens: [NSObjectProtocol] = []
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
@@ -52,13 +60,47 @@ final class Player {
         self.originalLanguage = originalLanguage
         self.dubbedLanguage = dubbedLanguage
         player.automaticallyWaitsToMinimizeStalling = true
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
-                                                      queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick() }
+    }
+
+    /// Time updates and audio-session interruptions. Installed on first use and again after
+    /// `tearDown()`, so a torn-down player works normally if it is used again.
+    private func installObserversIfNeeded() {
+        if timeObserver == nil {
+            timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
+                                                          queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tick() }
+            }
+        }
+        if interruptionToken == nil {
+            interruptionToken = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(), queue: .main
+            ) { @Sendable [weak self] note in
+                let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
+                    .flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+                let options = AVAudioSession.InterruptionOptions(
+                    rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+                let began = type == .began
+                let shouldResume = type == .ended && options.contains(.shouldResume)
+                MainActor.assumeIsolated { self?.interrupted(began: began, shouldResume: shouldResume) }
+            }
         }
     }
 
-    /// Stop and release everything (call when the job page goes away).
+    /// The flag set when an interruption paused us, so only that pause is undone.
+    @ObservationIgnored private var pausedByInterruption = false
+
+    private func interrupted(began: Bool, shouldResume: Bool) {
+        if began {
+            pausedByInterruption = isPlaying
+            if isPlaying { pause() }
+        } else {
+            if shouldResume, pausedByInterruption, player.currentItem != nil { resume() }
+            pausedByInterruption = false
+        }
+    }
+
+    /// Stop and release everything. Reversible: the next play reinstalls the observers.
+    /// Call when the job page really goes away (selection change, delete), not on every disappear.
     func tearDown() {
         loadTask?.cancel()
         refreshTask?.cancel()
@@ -69,6 +111,9 @@ final class Player {
         statusObservation = nil
         notificationTokens.forEach(NotificationCenter.default.removeObserver)
         notificationTokens = []
+        if let interruptionToken { NotificationCenter.default.removeObserver(interruptionToken) }
+        interruptionToken = nil
+        pausedByInterruption = false
         for (command, target) in remoteTargets { command.removeTarget(target) }
         remoteTargets = []
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -165,6 +210,7 @@ final class Player {
         errorMessage = nil
         isLoading = true
         recoveries = 0
+        installObserversIfNeeded()
         activateSession()
         setUpRemoteCommands()
         loadTask = Task { [weak self] in
@@ -219,6 +265,8 @@ final class Player {
     }
 
     private func resume() {
+        installObserversIfNeeded()
+        setUpRemoteCommands()
         activateSession()
         player.playImmediately(atRate: rate)
         isPlaying = true
