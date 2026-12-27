@@ -21,9 +21,14 @@ async function checkLive() {
   });
 
   try {
-    const context = await browser.newContext();
+    const context = await browser.newContext({
+      // Add Authorization header for all requests
+      extraHTTPHeaders: {
+        'Authorization': `Bearer ${token}`,
+      },
+    });
 
-    // Set the session cookie
+    // Also set the session cookie for client-side auth
     await context.addCookies([
       {
         name: 'studio_session',
@@ -45,18 +50,27 @@ async function checkLive() {
       });
     });
 
-    // Collect console errors
+    // Collect console errors (filter out HMR/webpack noise)
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
+        const text = msg.text();
+        // Skip WebSocket/HMR errors
+        if (
+          text.includes('webpack-hmr') ||
+          text.includes('/_next/webpack-hmr') ||
+          (text.includes('WebSocket connection to') && text.includes('_next'))
+        ) {
+          return;
+        }
         errors.push({
           type: 'console',
-          message: msg.text(),
+          message: text,
         });
       }
     });
 
     const jobUrl = `${baseUrl}/studio/jobs/${jobId}`;
-    await page.goto(jobUrl, { waitUntil: 'domcontentloaded' });
+    await page.goto(jobUrl, { waitUntil: 'networkidle' });
 
     // Wait up to 30s for [data-side=target]
     try {
