@@ -2,7 +2,7 @@ import Foundation
 import os
 @testable import DubStudioKit
 
-/// A `DubAPI` for view-model tests: records auth and jobs calls, everything else is unused.
+/// A `DubAPI` for view-model tests: records auth, jobs and job-page calls, everything else is unused.
 final class FakeAPI: DubAPI, @unchecked Sendable {
     struct State {
         var startedEmails: [String] = []
@@ -14,6 +14,12 @@ final class FakeAPI: DubAPI, @unchecked Sendable {
         var deleteJobCalls: [String] = []
         var resolveCalls: [String] = []
         var createLinkCalls: [(audioUrl: String, title: String, sourceLang: String, targetLang: String)] = []
+        var jobCalls = 0
+        var retryCalls: [String] = []
+        var redoCalls: [String] = []
+        var continueCalls: [String] = []
+        var saveLineCalls: [(segmentId: String, text: String)] = []
+        var audioCalls: [AudioSource] = []
     }
     private let lock = OSAllocatedUnfairLock(initialState: State())
     var state: State { lock.withLock { $0 } }
@@ -31,6 +37,10 @@ final class FakeAPI: DubAPI, @unchecked Sendable {
     var deleteJobResult: Result<Void, Error> = .success(())
     var resolveResult: Result<ResolvedLink, Error> = .success(ResolvedLink(show: nil, episodes: []))
     var createLinkResult: Result<String, Error> = .success("link-job")
+    var jobResult: Result<JobDetail, Error> = .failure(APIError.offline)
+    var actionResult: Result<Void, Error> = .success(())
+    var saveLineResult: Result<Segment, Error> = .failure(APIError.offline)
+    var audioResult: Result<(url: URL, expiresAt: Date), Error> = .success((URL(string: "https://storage.test/a.mp3")!, Date().addingTimeInterval(3600)))
 
     func startSignIn(email: String) async throws {
         lock.withLock { $0.startedEmails.append(email) }
@@ -52,7 +62,10 @@ final class FakeAPI: DubAPI, @unchecked Sendable {
         lock.withLock { $0.jobsCalls += 1 }
         return try jobsResult.get()
     }
-    func job(id: String) async throws -> JobDetail { fatalError("unused") }
+    func job(id: String) async throws -> JobDetail {
+        lock.withLock { $0.jobCalls += 1 }
+        return try jobResult.get()
+    }
     func createUploadJob(title: String, fileName: String, contentType: String, size: Int, durationS: Double?, sourceLang: String, targetLang: String) async throws -> (id: String, uploadURL: URL) {
         lock.withLock { $0.createUploadCalls.append((title, fileName, size, sourceLang, targetLang)) }
         return try createUploadResult.get()
@@ -73,11 +86,26 @@ final class FakeAPI: DubAPI, @unchecked Sendable {
         lock.withLock { $0.deleteJobCalls.append(id) }
         try deleteJobResult.get()
     }
-    func retry(id: String, step: String) async throws { fatalError("unused") }
-    func redo(id: String, step: String) async throws { fatalError("unused") }
-    func continueJob(id: String, step: String) async throws { fatalError("unused") }
-    func saveLine(jobId: String, segmentId: String, text: String) async throws -> Segment { fatalError("unused") }
-    func audioURL(jobId: String, source: AudioSource, download: Bool) async throws -> (url: URL, expiresAt: Date) { fatalError("unused") }
+    func retry(id: String, step: String) async throws {
+        lock.withLock { $0.retryCalls.append(step) }
+        try actionResult.get()
+    }
+    func redo(id: String, step: String) async throws {
+        lock.withLock { $0.redoCalls.append(step) }
+        try actionResult.get()
+    }
+    func continueJob(id: String, step: String) async throws {
+        lock.withLock { $0.continueCalls.append(step) }
+        try actionResult.get()
+    }
+    func saveLine(jobId: String, segmentId: String, text: String) async throws -> Segment {
+        lock.withLock { $0.saveLineCalls.append((segmentId, text)) }
+        return try saveLineResult.get()
+    }
+    func audioURL(jobId: String, source: AudioSource, download: Bool) async throws -> (url: URL, expiresAt: Date) {
+        lock.withLock { $0.audioCalls.append(source) }
+        return try audioResult.get()
+    }
     func downloadDub(jobId: String) async throws -> URL { fatalError("unused") }
     func export(jobId: String, format: ExportFormat, lang: Side) async throws -> URL { fatalError("unused") }
     func comments(jobId: String) async throws -> [ThreadDTO] { fatalError("unused") }

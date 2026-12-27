@@ -36,8 +36,14 @@ struct JobsSplitView: View {
                     }
                 }
         } detail: {
-            if let id = selection, let job = list.jobs.first(where: { $0.id == id }) {
-                JobSummaryDetail(job: job, languageLabel: list.languageLabel)
+            if let id = selection {
+                JobView(api: env.api, cache: env.session.cache, jobId: id,
+                        title: list.jobs.first(where: { $0.id == id })?.title ?? "",
+                        languageLabel: list.languageLabel) {
+                    selection = nil
+                    Task { await list.refresh() }
+                }
+                .id(id)
             } else {
                 ContentUnavailableView("Select a job", systemImage: "waveform",
                                        description: Text("Choose a job from the list, or tap + to start a new one."))
@@ -66,33 +72,6 @@ struct JobsSplitView: View {
                 await env.session.signOut(message: message)
             }, env: env)
         }
-    }
-}
-
-/// Stand-in detail until the job page (Task 14): what the list row knows.
-private struct JobSummaryDetail: View {
-    let job: JobSummary
-    let languageLabel: (String) -> String
-
-    var body: some View {
-        List {
-            Section {
-                Text(verbatim: job.title).font(.title2.weight(.semibold))
-                JobChipView(chip: JobChip(job))
-            }
-            Section {
-                LabeledContent("From") { Text(verbatim: languageLabel(job.sourceLang)) }
-                LabeledContent("To") { Text(verbatim: languageLabel(job.targetLang)) }
-                if let d = job.durationS {
-                    LabeledContent("Length") { Text(verbatim: formatDuration(d)) }
-                }
-                if let by = job.createdBy {
-                    LabeledContent("Created by") { Text(verbatim: by) }
-                }
-            }
-        }
-        .navigationTitle(job.title)
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
