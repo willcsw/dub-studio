@@ -11,9 +11,29 @@
  */
 import { PipelineError, isRetryableStatus, retryAfterMs } from "@/lib/errors";
 import { checkSchema, type JsonSchema } from "@/lib/providers/schema";
-import type { ModelAnswer } from "@/lib/providers/fallback";
+import type { ModelAnswer } from "@/lib/providers/chain";
 
-const API_URL = `${(process.env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com").replace(/\/$/, "")}/chat/completions`;
+/** An OpenAI-compatible endpoint that serves DeepSeek-style JSON mode. */
+export type ChatEndpoint = { label: string; url: string; apiKey: string | undefined; keyName: string; maxTokens: number; modelPrefix: string };
+
+export const DEEPSEEK: () => ChatEndpoint = () => ({
+  label: "DeepSeek",
+  url: `${(process.env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com").replace(/\/$/, "")}/chat/completions`,
+  apiKey: process.env.DEEPSEEK_API_KEY?.trim(),
+  keyName: "DEEPSEEK_API_KEY",
+  maxTokens: 32000,
+  modelPrefix: "",
+});
+
+/** Token Dock gateway (OpenAI-compatible; at most 8,192 output tokens). */
+export const TOKENDOCK: () => ChatEndpoint = () => ({
+  label: "TokenDock",
+  url: `${(process.env.TOKENDOCK_BASE_URL ?? "https://tokendockhq.com/api/v1").replace(/\/$/, "")}/chat/completions`,
+  apiKey: process.env.TOKENDOCK_API_KEY?.trim(),
+  keyName: "TOKENDOCK_API_KEY",
+  maxTokens: 8192,
+  modelPrefix: "tokendock/",
+});
 
 export async function deepseekJson<T>(opts: {
   model: string;
@@ -21,9 +41,12 @@ export async function deepseekJson<T>(opts: {
   context: string;
   prompt: string;
   schema: JsonSchema;
+  endpoint?: ChatEndpoint;
 }): Promise<ModelAnswer<T>> {
-  const apiKey = process.env.DEEPSEEK_API_KEY;
-  if (!apiKey) throw new PipelineError("DEEPSEEK_API_KEY is not set");
+  const ep = opts.endpoint ?? DEEPSEEK();
+  const name = ep.label;
+  const apiKey = ep.apiKey;
+  if (!apiKey) throw new PipelineError(`${ep.keyName} is not set`);
 
   const system = `${opts.system}
 
@@ -32,14 +55,14 @@ ${JSON.stringify(opts.schema)}`;
 
   let res: Response;
   try {
-    res = await fetch(API_URL, {
+    res = await fetch(ep.url, {
       method: "POST",
       // Under the time an /advance call has left after starting a batch.
       signal: AbortSignal.timeout(170_000),
       headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model: opts.model,
-        max_tokens: 32000,
+        max_tokens: ep.maxTokens,
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: system },
@@ -49,14 +72,14 @@ ${JSON.stringify(opts.schema)}`;
     });
   } catch (err) {
     const timedOut = (err as Error).name === "TimeoutError";
-    throw new PipelineError(timedOut ? "DeepSeek took too long to answer." : `Could not reach DeepSeek: ${(err as Error).message}`, true);
+    throw new PipelineError(timedOut ? `${name} took too long to answer.` : `Could not reach ${name}: ${(err as Error).message}`, true);
   }
 
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     // 402 = out of credit: not temporary.
     throw new PipelineError(
-      `DeepSeek API error ${res.status}: ${body.slice(0, 500)}`,
+      `${name} API error ${res.status}: ${body.slice(0, 500)}`,
       res.status !== 402 && isRetryableStatus(res.status),
       retryAfterMs(res.headers),
     );
@@ -67,19 +90,19 @@ ${JSON.stringify(opts.schema)}`;
     choices?: { finish_reason: string; message: { content?: string | null } }[];
   };
   const choice = data.choices?.[0];
-  if (!choice) throw new PipelineError("DeepSeek returned no answer.", true);
-  if (choice.finish_reason === "length") throw new PipelineError("DeepSeek's reply was cut off (too long for one batch).", true);
+  if (!choice) throw new PipelineError(`${name} returned no answer.`, true);
+  if (choice.finish_reason === "length") throw new PipelineError(`${name}'s reply was cut off (too long for one batch).`, true);
   if (choice.finish_reason === "content_filter") {
-    throw new PipelineError("DeepSeek declined this content. Edit the lines and retry.");
+    throw new PipelineError(`${name} declined this content. Edit the lines and retry.`);
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(choice.message.content ?? "");
   } catch {
-    throw new PipelineError("DeepSeek returned invalid JSON.", true);
+    throw new PipelineError(`${name} returned invalid JSON.`, true);
   }
   const problem = checkSchema(parsed, opts.schema);
-  if (problem) throw new PipelineError(`DeepSeek's reply didn't match the expected format (${problem}).`, true);
-  return { value: parsed as T, model: data.model ?? opts.model };
+  if (problem) throw new PipelineError(`${name}'s reply didn't match the expected format (${problem}).`, true);
+  return { value: parsed as T, model: `${ep.modelPrefix}${data.model ?? opts.model}` };
 }

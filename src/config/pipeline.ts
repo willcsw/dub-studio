@@ -12,12 +12,10 @@ export const STEP_LABELS: Record<StepName, string> = {
 };
 
 export const config = {
-  /** Which model service writes the glossary, translation and review: "claude" or "deepseek". */
-  llmProvider: (process.env.LLM_PROVIDER ?? "claude").toLowerCase() as "claude" | "deepseek",
   claudeModel: process.env.CLAUDE_MODEL ?? "claude-opus-5-5",
   translateEffort: process.env.CLAUDE_TRANSLATE_EFFORT ?? "medium",
   reviewEffort: process.env.CLAUDE_REVIEW_EFFORT ?? "high",
-  /** DeepSeek models for the glossary + translation, and for the AI review. */
+  /** DeepSeek models (direct and via TokenDock) for the glossary + translation, and for the AI review. */
   deepseekTranslateModel: process.env.DEEPSEEK_TRANSLATE_MODEL ?? "deepseek-flash",
   deepseekReviewModel: process.env.DEEPSEEK_REVIEW_MODEL ?? "deepseek-flash",
   sttModel: process.env.ELEVENLABS_STT_MODEL ?? "scribe_v2",

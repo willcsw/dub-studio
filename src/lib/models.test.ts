@@ -9,6 +9,9 @@ test("modelLabel turns model ids into readable names", () => {
   assert.equal(modelLabel("scribe_v2"), "ElevenLabs Scribe v2");
   assert.equal(modelLabel("eleven_multilingual_v2"), "ElevenLabs Multilingual v2");
   assert.equal(modelLabel("some-new-model"), "some-new-model");
+  assert.equal(modelLabel("tokendock/deepseek-flash"), "DeepSeek Flash via TokenDock");
+  assert.equal(modelLabel("tokendock/kimi-k2"), "Kimi K2 via TokenDock");
+  assert.equal(modelLabel("kimi-k2.5"), "Kimi K2.5");
 });
 
 test("modelsLabel joins several models and says when none were recorded", () => {

@@ -4,6 +4,9 @@ const NAMES: Record<string, string> = { scribe: "ElevenLabs Scribe", eleven: "El
 const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 
 export function modelLabel(id: string): string {
+  if (id.startsWith("tokendock/")) return `${modelLabel(id.slice("tokendock/".length))} via TokenDock`;
+  const kimi = id.match(/^kimi-(.+)$/i);
+  if (kimi) return `Kimi ${kimi[1].split("-").map((w) => w.toUpperCase()).join(" ")}`;
   const claude = id.match(/^claude-([a-z]+)-(\d+)-(\d+)(?:-\d{8})?$/);
   if (claude) return `Claude ${cap(claude[1])} ${claude[2]}.${claude[3]}`;
   const deepseek = id.match(/^deepseek-(.+)$/);

@@ -6,7 +6,7 @@
  */
 import { config } from "@/config/pipeline";
 import { PipelineError, isRetryableStatus, retryAfterMs } from "@/lib/errors";
-import type { ModelAnswer } from "@/lib/providers/fallback";
+import type { ModelAnswer } from "@/lib/providers/chain";
 
 const API_URL = process.env.ANTHROPIC_BASE_URL
   ? `${process.env.ANTHROPIC_BASE_URL.replace(/\/$/, "")}/v1/messages`
