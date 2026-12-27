@@ -59,7 +59,11 @@ struct JobsListView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if model.isOffline { OfflineBanner(cachedAt: model.cachedAt) }
+            if model.isOffline {
+                OfflineBanner(cachedAt: model.cachedAt)
+            } else if let error = model.refreshError {
+                RefreshErrorBanner(text: error)
+            }
         }
         .refreshable { await model.refresh() }
         .task {
@@ -217,5 +221,27 @@ private struct OfflineBanner: View {
         .background(.bar)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isStaticText)
+        .announcing(String(localized: "You're offline."))
+    }
+}
+
+/// The last refresh failed: shown until a refresh works (polls keep trying), never as a repeated alert.
+private struct RefreshErrorBanner: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+            Text("Couldn't refresh: \(text)")
+        }
+        .font(.footnote)
+        .foregroundStyle(.red)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.bar)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("refreshError")
+        .announcing(String(localized: "Couldn't refresh: \(text)"))
     }
 }

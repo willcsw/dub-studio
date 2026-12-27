@@ -284,7 +284,10 @@
         }
       }
     },
-    "%lld new": {}
+    "%lld new": {},
+    "Couldn't refresh: %@": {},
+    "You're offline.": {},
+    "paused": {}
   },
   "version": "1.0"
 }

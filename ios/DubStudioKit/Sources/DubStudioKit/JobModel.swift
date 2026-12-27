@@ -85,6 +85,22 @@ public func stepStatusText(_ step: Step) -> String {
     }
 }
 
+/// What VoiceOver reads for a step: "Translate, done, 19 lines, by DeepSeek Flash".
+public func stepAccessibilityLabel(_ step: Step) -> String {
+    let status: String = switch step.status {
+    case "done": String(localized: "done")
+    case "failed": String(localized: "failed")
+    case "running": String(localized: "running")
+    case "paused": String(localized: "paused")
+    default: String(localized: "waiting")
+    }
+    var parts = [StepLabel.label(step.step), status]
+    let summary = stepSummary(step)
+    if !summary.isEmpty { parts.append(summary.replacingOccurrences(of: " · ", with: ", ")) }
+    if let error = step.error, !error.isEmpty { parts.append(error) }
+    return parts.joined(separator: ", ")
+}
+
 // MARK: - Signed URLs
 
 public enum SignedURL {

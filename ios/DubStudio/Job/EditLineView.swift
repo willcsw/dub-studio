@@ -53,7 +53,7 @@ struct EditLineView: View {
                     }
                 }
                 if let error = model.errorMessage {
-                    Section { Text(verbatim: error).foregroundStyle(.red) }
+                    Section { Text(verbatim: error).foregroundStyle(.red).announcing(error) }
                 }
             }
             .navigationTitle(Text("Line \(model.lineNumber)"))

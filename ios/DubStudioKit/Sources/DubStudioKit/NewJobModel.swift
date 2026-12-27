@@ -35,7 +35,7 @@ public struct PickedFile: Sendable, Equatable {
 
 /// New job: a file (background upload) or a podcast / YouTube link.
 @Observable @MainActor
-public final class NewJobModel {
+public final class NewJobModel: Identifiable {
     public enum Mode: String, Sendable, CaseIterable { case file, link }
 
     public var mode: Mode = .file { didSet { if mode != oldValue { errorMessage = nil } } }

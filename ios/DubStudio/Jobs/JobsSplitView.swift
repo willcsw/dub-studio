@@ -11,7 +11,7 @@ struct JobsSplitView: View {
     /// The selected job's player. Replaced (and the old one torn down) only when the selection changes.
     @State private var player: Player?
     @State private var showSettings = false
-    @State private var showNewJob = false
+    /// The New job sheet's model; presenting by item (not a Bool) so the sheet never sees a stale nil.
     @State private var newJob: NewJobModel?
 
     init(env: AppEnvironment, me: Me) {
@@ -44,7 +44,6 @@ struct JobsSplitView: View {
                     ToolbarItem(placement: .primaryAction) {
                         Button {
                             newJob = NewJobModel(api: env.api, uploads: env.uploads)
-                            showNewJob = true
                         } label: { Label("New job", systemImage: "plus") }
                             .accessibilityIdentifier("newJobButton")
                     }
@@ -69,19 +68,15 @@ struct JobsSplitView: View {
             env.uploads.onJobStarted = { [list] _ in Task { await list.refresh() } }
             await env.uploads.reconcile()
         }
-        .sheet(isPresented: $showNewJob, onDismiss: {
-            // Closed without creating: delete the unused copy of the picked file.
-            newJob?.discardDraft()
-            newJob = nil
-        }) {
-            if let newJob {
-                NewJobView(model: newJob) { createdJobId in
-                    Task {
-                        await list.refresh()
-                        if let createdJobId { select(createdJobId) }
-                    }
+        .sheet(item: $newJob) { model in
+            NewJobView(model: model) { createdJobId in
+                Task {
+                    await list.refresh()
+                    if let createdJobId { select(createdJobId) }
                 }
             }
+            // Closed without creating: delete the unused copy of the picked file (no-op once created).
+            .onDisappear { model.discardDraft() }
         }
         .sheet(isPresented: $showSettings) {
             SettingsView(model: SettingsModel(me: me, api: env.api) { message in

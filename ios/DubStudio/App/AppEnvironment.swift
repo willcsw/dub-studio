@@ -29,9 +29,14 @@ final class AppEnvironment {
         Uploader.shared.activate()
     }
 
-    /// Launch work: restore the session; in Debug, `-uiTestToken <t>` signs in directly.
+    /// Launch work: restore the session. In Debug, `-uiTestToken <t>` signs in directly and
+    /// `-uiTestSignedOut YES` starts signed out (UI tests).
     func start() async {
         #if DEBUG
+        if UserDefaults.standard.bool(forKey: "uiTestSignedOut") {
+            await session.signOut()
+            return
+        }
         if let token = UserDefaults.standard.string(forKey: "uiTestToken"), !token.isEmpty {
             try? await session.signIn(token: token)
             return

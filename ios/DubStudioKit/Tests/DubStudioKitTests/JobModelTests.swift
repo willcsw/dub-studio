@@ -204,6 +204,13 @@ func detail(status: String, steps: [Step], segments: [Segment] = [], outputPath:
         #expect(stepStatusText(step("translate", "pending")) == "Waiting")
     }
 
+    @Test func stepAccessibilityLabelReadsAsASentence() {
+        #expect(stepAccessibilityLabel(step("translate", "done", meta: ["lines": .number(19), "models": .array([.string("deepseek-flash")])]))
+                == "Translate, done, 19 lines, by DeepSeek Flash")
+        #expect(stepAccessibilityLabel(step("synthesize", "pending")) == "Voice, waiting")
+        #expect(stepAccessibilityLabel(step("assemble", "running")) == "Combine, running")
+    }
+
     @Test func formatTimeMatchesWeb() {
         #expect(formatTime(0) == "0:00.0")
         #expect(formatTime(65.25) == "1:05.3")

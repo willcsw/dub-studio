@@ -62,6 +62,7 @@ struct LineRow: View {
     let isPlaying: Bool
     let actions: LineActions
     var comments: LineComments?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var target: String? { displayedTarget(segment) }
 
@@ -95,8 +96,10 @@ struct LineRow: View {
     private var canPlayLine: Bool { segment.ttsStatus == "done" }
 
     private func gutter(vertical: Bool) -> some View {
-        let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-                              : AnyLayout(HStackLayout(spacing: 10))
+        // At accessibility text sizes the gutter stacks, so nothing runs off the card.
+        let stacked = vertical || typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                             : AnyLayout(HStackLayout(spacing: 10))
         return layout {
             Text(verbatim: "#\(segment.idx + 1)")
             Button {
@@ -115,11 +118,11 @@ struct LineRow: View {
                                           : Text("Play line \(segment.idx + 1) at \(formatTime(segment.startS))"))
             Text(verbatim: String(format: "%.1fs", segment.endS - segment.startS))
                 .accessibilityLabel(Text("\(String(format: "%.1f", segment.endS - segment.startS)) seconds"))
-            if !vertical { Spacer(minLength: 0) }
+            if !stacked { Spacer(minLength: 0) }
             // The line's actions live here, not on a long-press, so a long-press selects text.
             Menu { menu } label: {
                 Image(systemName: "ellipsis")
-                    .frame(minWidth: 32, minHeight: 28, alignment: vertical ? .leading : .trailing)
+                    .frame(minWidth: 32, minHeight: 28, alignment: stacked ? .leading : .trailing)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel(Text("Line \(segment.idx + 1) actions"))

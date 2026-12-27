@@ -85,6 +85,22 @@ func tempDir() -> URL {
         #expect(m.cachedAt != nil)
     }
 
+    @Test func failedPollShowsABannerNotAnAlert() async {
+        let api = FakeAPI()
+        api.jobsResult = .success([summary(id: "a", status: "running", currentStep: "translate")])
+        let m = JobsListModel(api: api, cache: Cache(directory: tempDir()))
+        await m.refresh()
+        api.jobsResult = .failure(APIError.server(status: 500, message: "Something broke."))
+        await m.refresh()
+        await m.refresh()
+        #expect(m.errorMessage == nil)
+        #expect(m.refreshError == "Something broke.")
+        #expect(m.jobs.map(\.id) == ["a"])
+        api.jobsResult = .success([summary(id: "a", status: "done")])
+        await m.refresh()
+        #expect(m.refreshError == nil)
+    }
+
     @Test func deleteRemovesTheRow() async {
         let api = FakeAPI()
         api.jobsResult = .success([summary(id: "a", status: "done"), summary(id: "b", status: "done")])

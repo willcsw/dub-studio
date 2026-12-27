@@ -43,6 +43,8 @@ struct SignInView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .onAppear { focus = .email }
+        .announcing(endedMessage)
+        .announcing(model.errorMessage)
     }
 
     private var emailStep: some View {

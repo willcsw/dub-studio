@@ -3,12 +3,9 @@ import UIKit
 import DubStudioKit
 
 extension UIColor {
-    /// Translation text: #6b21a8 in light mode; #d8b4fe (≥ 4.5:1 on dark backgrounds) in dark mode.
-    static let translation = UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0xd8 / 255, green: 0xb4 / 255, blue: 0xfe / 255, alpha: 1)
-            : UIColor(red: 0x6b / 255, green: 0x21 / 255, blue: 0xa8 / 255, alpha: 1)
-    }
+    /// Translation text: the "Translation" colour asset, #6b21a8 in light mode and #d8b4fe
+    /// (≥ 4.5:1 on dark backgrounds) in dark mode.
+    static let translation = UIColor(named: "Translation") ?? .systemPurple
 }
 
 /// One line's text in one column, exactly as stored, selectable like a document: the edit menu

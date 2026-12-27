@@ -59,7 +59,11 @@ public final class JobsListModel {
     public private(set) var isOffline = false
     /// When the rows on screen were fetched, while offline.
     public private(set) var cachedAt: Date?
+    /// A failed action (delete): shown once, as an alert.
     public var errorMessage: String?
+    /// The last refresh or poll failed (not for lack of a connection): a banner above the list,
+    /// cleared by the next good refresh, so a failing 5 s poll doesn't raise an alert each time.
+    public private(set) var refreshError: String?
     /// Language code → label, from `GET /api/config`.
     public private(set) var languageLabels: [String: String] = [:]
 
@@ -89,6 +93,7 @@ public final class JobsListModel {
             let fresh = try await api.jobs()
             jobs = fresh
             isOffline = false
+            refreshError = nil
             cachedAt = nil
             hasLoaded = true
             await cache.save(fresh, key: Self.cacheKey)
@@ -103,7 +108,7 @@ public final class JobsListModel {
         } catch APIError.unauthorized {
             // SessionStore has signed out.
         } catch {
-            errorMessage = Self.message(for: error)
+            refreshError = Self.message(for: error)
             hasLoaded = true
         }
     }

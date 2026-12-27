@@ -48,6 +48,7 @@ struct NewJobView: View {
                         Label { Text(verbatim: error) } icon: { Image(systemName: "exclamationmark.circle.fill") }
                             .foregroundStyle(.red)
                             .accessibilityIdentifier("newJobError")
+                            .announcing(error)
                     }
                 }
                 if let busy = model.busyMessage {

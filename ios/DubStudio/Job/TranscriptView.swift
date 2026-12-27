@@ -15,16 +15,21 @@ struct TranscriptView: View {
     var onOpenThread: (String) -> Void = { _ in }
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Spec: "iPhone landscape and iPad (regular width): two columns". A non-Max iPhone in
-    /// landscape is still horizontally compact, so a compact height counts too.
-    private var twoColumns: Bool { hSize == .regular || vSize == .compact }
+    /// landscape is still horizontally compact, so a compact height counts too. At accessibility
+    /// text sizes lines are always cards, so the text has the full width to wrap in.
+    private var twoColumns: Bool { (hSize == .regular || vSize == .compact) && !typeSize.isAccessibilitySize }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            // At accessibility text sizes the filter goes under the heading, so neither is squeezed.
+            let header = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                                      : AnyLayout(HStackLayout())
+            header {
                 Text("Transcript").font(.title3.weight(.semibold))
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 filterMenu
             }
 

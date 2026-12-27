@@ -52,18 +52,25 @@ private struct StepRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             StepDot(status: step.status, number: number)
+                .accessibilityHidden(true)   // its status is in the step's label
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: StepLabel.label(step.step)).font(.headline)
-                let status = stepStatusText(step)
-                if !status.isEmpty {
-                    Text(verbatim: status).font(.subheadline).foregroundStyle(.secondary)
+                // One element for VoiceOver: "Translate, done, 19 lines, by DeepSeek Flash".
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: StepLabel.label(step.step)).font(.headline)
+                    let status = stepStatusText(step)
+                    if !status.isEmpty {
+                        Text(verbatim: status).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if let error = step.error {
+                        Text(verbatim: error)
+                            .font(.subheadline)
+                            .foregroundStyle(step.status == "failed" ? Color.red : Color.orange)
+                            .textSelection(.enabled)
+                    }
                 }
-                if let error = step.error {
-                    Text(verbatim: error)
-                        .font(.subheadline)
-                        .foregroundStyle(step.status == "failed" ? Color.red : Color.orange)
-                        .textSelection(.enabled)
-                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: stepAccessibilityLabel(step)))
+                .accessibilityIdentifier("step-\(step.step)")
                 if canRetry || canRedo {
                     HStack(spacing: 8) {
                         if canRetry {
@@ -90,6 +97,8 @@ private struct StepRow: View {
 private struct StepDot: View {
     let status: String
     let number: Int
+    /// Grows with the step's title at large text sizes.
+    @ScaledMetric(relativeTo: .headline) private var size: CGFloat = 28
 
     var body: some View {
         ZStack {
@@ -101,8 +110,7 @@ private struct StepDot: View {
             default: Text(verbatim: "\(number)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
         }
-        .frame(width: 28, height: 28)
-        .accessibilityLabel(Text(statusLabel))
+        .frame(width: size, height: size)
     }
 
     private var fill: Color {
@@ -111,15 +119,6 @@ private struct StepDot: View {
         case "failed": .red
         case "running": .blue
         default: Color(.systemGray5)
-        }
-    }
-
-    private var statusLabel: String {
-        switch status {
-        case "done": String(localized: "done")
-        case "failed": String(localized: "failed")
-        case "running": String(localized: "running")
-        default: String(localized: "waiting")
         }
     }
 }

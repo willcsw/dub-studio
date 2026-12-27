@@ -132,8 +132,7 @@ struct CommentsPane: View {
     }
 
     private func show(_ text: String) {
-        toast = text
-        UIAccessibility.post(notification: .announcement, argument: text)
+        toast = text   // ToastView announces it
         Task { try? await Task.sleep(for: .seconds(2.5)); if toast == text { toast = nil } }
     }
 }
@@ -151,5 +150,6 @@ struct ToastView: View {
             .background(Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 10))
             .padding(.bottom, 16)
             .accessibilityIdentifier("toast")
+            .announcing(text)
     }
 }

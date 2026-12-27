@@ -20,6 +20,7 @@ struct JobView: View {
     /// The line to scroll to (a thread picked in the comments list).
     @State private var scrollTarget: String?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct PollKey: Equatable { var active: Bool; var interval: Duration }
 
@@ -121,6 +122,7 @@ struct JobView: View {
                     if let error = model.actionError {
                         Banner(systemImage: "exclamationmark.triangle", color: .red, text: error)
                             .accessibilityIdentifier("actionError")
+                            .announcing(error)
                     }
                     StepsView(model: model)
                     if job.outputPath == nil {
@@ -143,7 +145,11 @@ struct JobView: View {
             .refreshable { await model.refresh(); await comments.refresh() }
             .onChange(of: scrollTarget) { _, target in
                 guard let target else { return }
-                withAnimation { proxy.scrollTo(target, anchor: .center) }
+                if reduceMotion {
+                    proxy.scrollTo(target, anchor: .center)
+                } else {
+                    withAnimation { proxy.scrollTo(target, anchor: .center) }
+                }
                 scrollTarget = nil
             }
             }
@@ -303,7 +309,7 @@ private struct Banner: View {
         Label {
             Text(verbatim: text)
         } icon: {
-            Image(systemName: systemImage)
+            Image(systemName: systemImage).accessibilityHidden(true)
         }
         .font(.subheadline)
         .foregroundStyle(color)
