@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
+import { randomBytes } from "node:crypto";
 
 const KEYS = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_ANON_KEY", "STUDIO_SESSION_SECRET"];
 const fail = (msg) => {
@@ -40,6 +41,12 @@ const env = {
   VERCEL_OIDC_TOKEN: dummy,
   ANTHROPIC_BASE_URL: "http://127.0.0.1:9",
   DEEPSEEK_BASE_URL: "http://127.0.0.1:9",
+  ELEVENLABS_BASE_URL: "http://127.0.0.1:9",
+  TOKENDOCK_BASE_URL: "http://127.0.0.1:9",
+  // Never let the production passcode load or enable legacy login.
+  STUDIO_PASSCODE: randomBytes(16).toString("hex"),
+  PASSCODE_LOGIN: "0",
+  NEXT_PUBLIC_PASSCODE_LOGIN: "0",
 };
 
 // Node 22 (supabase-js needs a global WebSocket).
