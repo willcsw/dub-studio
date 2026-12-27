@@ -26,6 +26,28 @@ for (const line of text.split("\n")) {
 for (const k of KEYS) if (!file[k]) fail(`${k} is empty or missing in .env.test.local`);
 if (!file.SUPABASE_URL.startsWith("http://127.0.0.1:54321")) fail("SUPABASE_URL must be http://127.0.0.1:54321 (local stack only)");
 
+// The test secret must not be the production one: tokens minted for tests would then be valid
+// in production. Only that one value is read from .env.local, compared in memory, never printed.
+const prodSecret = readEnvValue(".env.local", "STUDIO_SESSION_SECRET");
+if (prodSecret && prodSecret === file.STUDIO_SESSION_SECRET) {
+  fail("STUDIO_SESSION_SECRET in .env.test.local matches .env.local. Generate a random one: openssl rand -hex 32");
+}
+
+function readEnvValue(name, key) {
+  let body;
+  try {
+    body = readFileSync(resolve(process.cwd(), name), "utf8");
+  } catch {
+    return undefined;
+  }
+  for (const line of body.split("\n")) {
+    if (line.trimStart().startsWith("#")) continue;
+    const m = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (m && m[1] === key) return m[2].replace(/^(['"])(.*)\1$/, "$2");
+  }
+  return undefined;
+}
+
 const dummy = "disabled-in-test";
 const env = {
   PATH: process.env.PATH,

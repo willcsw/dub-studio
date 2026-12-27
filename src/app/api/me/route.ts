@@ -5,7 +5,7 @@ import { clearSessionCookie } from "@/lib/auth";
 /** Who is signed in. */
 export const GET = withSession(async (_req, _ctx, session) => json({ me: session }));
 
-/** Delete my account (the iOS app and the website both offer this). */
+/** Delete my account (offered in the iOS app's Settings; the website has no delete button and points people to the app). */
 export const DELETE = withSession(async (_req, _ctx, session) => {
   if (!session.memberId) return json({ error: "Sign in with your email to delete your account." }, 403);
   const result = await deleteAccount(session.memberId, liveAccountDeps);
