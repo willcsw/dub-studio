@@ -4,10 +4,24 @@ import Security
 
 /// Where the session token lives. The app uses `KeychainTokenStore`; tests use
 /// `MemoryTokenStore` and never touch a real Keychain.
+public enum TokenLookup: Equatable, Sendable {
+    case found(String)
+    /// Nothing stored (signed out).
+    case none
+    /// The read failed for a reason that may pass (e.g. Keychain locked before first unlock).
+    /// The token may still exist: do not delete it, try again later.
+    case unavailable
+}
+
 public protocol TokenStore: Sendable {
     func get() -> String?
+    func lookup() -> TokenLookup
     func set(_ token: String) throws
     func delete()
+}
+
+extension TokenStore {
+    public func lookup() -> TokenLookup { get().map(TokenLookup.found) ?? .none }
 }
 
 public struct KeychainError: Error, Equatable, Sendable {
@@ -39,12 +53,28 @@ public struct KeychainTokenStore: TokenStore {
     }
 
     public func get() -> String? {
+        if case .found(let token) = lookup() { return token }
+        return nil
+    }
+
+    public func lookup() -> TokenLookup {
         var q = query
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        switch status {
+        case errSecSuccess:
+            guard let data = out as? Data, let token = String(data: data, encoding: .utf8) else { return .none }
+            return .found(token)
+        case errSecItemNotFound:
+            return .none
+        case errSecInteractionNotAllowed, errSecNotAvailable, errSecAuthFailed:
+            // Locked before first unlock / Keychain not ready: the token may exist, try again later.
+            return .unavailable
+        default:
+            return .none
+        }
     }
 
     public func set(_ token: String) throws {

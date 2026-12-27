@@ -1,7 +1,36 @@
 {
-  "sourceLanguage" : "en",
-  "strings" : {
-    "Dub Studio" : { }
+  "sourceLanguage": "en",
+  "strings": {
+    "Dub Studio": {},
+    "Sign in with your email": {},
+    "Email": {},
+    "Send code": {},
+    "6-digit code": {},
+    "Use a different email": {},
+    "Check your email for a 6-digit code": {},
+    "Couldn't sign in. Please try again.": {},
+    "Please update Dub Studio": {},
+    "This version is no longer supported. Update from the App Store to keep going.": {},
+    "Can't reach Dub Studio": {},
+    "You're still signed in. Check your connection and try again.": {},
+    "Retry": {},
+    "Jobs": {},
+    "Your dubbing jobs will appear here.": {},
+    "Settings": {},
+    "Account": {},
+    "Name": {},
+    "Sign out": {},
+    "Sign out of Dub Studio?": {},
+    "Delete account": {},
+    "Privacy": {},
+    "Support": {},
+    "Notifications": {},
+    "Coming soon": {},
+    "Version": {},
+    "Done": {},
+    "Cancel": {},
+    "Your name and email are erased; your comments stay as 'Former member'.": {},
+    "Type DELETE to confirm": {}
   },
-  "version" : "1.0"
+  "version": "1.0"
 }

@@ -335,6 +335,25 @@ public struct LanguageOption: Codable, Sendable, Hashable {
     public init(code: String, label: String) { self.code = code; self.label = label }
 }
 
+/// Dotted-number version comparison for the update gate ("1.9" < "1.10").
+public enum AppVersion {
+    /// True when `version` is older than `minimum`. Unparseable input never gates.
+    public static func isOlder(_ version: String, than minimum: String) -> Bool {
+        guard let a = parts(version), let b = parts(minimum) else { return false }
+        for i in 0..<max(a.count, b.count) {
+            let x = i < a.count ? a[i] : 0, y = i < b.count ? b[i] : 0
+            if x != y { return x < y }
+        }
+        return false
+    }
+
+    private static func parts(_ v: String) -> [Int]? {
+        let pieces = v.split(separator: ".", omittingEmptySubsequences: false)
+        let nums = pieces.compactMap { Int($0) }
+        return !pieces.isEmpty && nums.count == pieces.count ? nums : nil
+    }
+}
+
 public struct AppConfig: Codable, Sendable, Hashable {
     public var languages: [LanguageOption]
     public var maxUploadMb: Double

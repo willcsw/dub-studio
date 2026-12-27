@@ -16,6 +16,10 @@ public final class SessionStore {
     public private(set) var state: State = .signedOut
     /// Shown on the sign-in screen after a 401 ended the session. The UI may clear it.
     public var sessionEndedMessage: String?
+    /// A token exists (or may exist) but `restore()` couldn't confirm who it belongs to
+    /// (offline with nothing cached, or the Keychain was unreadable). The UI shows Retry,
+    /// not the sign-in screen.
+    public private(set) var needsRetry = false
 
     @ObservationIgnored public let tokens: any TokenStore
     @ObservationIgnored public let cache: Cache
@@ -51,9 +55,17 @@ public final class SessionStore {
 
     /// At launch: signed in from the cached `me` if a token exists, then refresh `me` and the token.
     public func restore() async {
-        guard tokens.get() != nil else {
+        needsRetry = false
+        switch tokens.lookup() {
+        case .none:
             state = .signedOut
             return
+        case .unavailable:
+            state = .signedOut
+            needsRetry = true   // maybe not yet unlocked: keep the token, try again later
+            return
+        case .found:
+            break
         }
         if let (me, _) = await cache.load(Me.self, key: Self.meKey) { state = .signedIn(me) }
         guard let api else { return }
@@ -63,7 +75,10 @@ public final class SessionStore {
             state = .signedIn(me)
             await cache.save(me, key: Self.meKey)
         } catch {
-            return   // offline: keep the cached state; 401 already signed out via handleUnauthorized
+            // 401 already signed out via handleUnauthorized. Otherwise keep any cached state;
+            // with none, offer Retry rather than the sign-in screen.
+            if state == .signedOut, tokens.get() != nil { needsRetry = true }
+            return
         }
         await refreshIfNeeded()
     }
@@ -76,9 +91,13 @@ public final class SessionStore {
             let me = try await api.me()
             state = .signedIn(me)
             sessionEndedMessage = nil
+            needsRetry = false
             await cache.save(me, key: Self.meKey)
         } catch {
             if tokens.get() == token { tokens.delete() }
+            // A 401 here is "sign-in failed", not "your session ended": the sign-in screen
+            // reports the error itself.
+            if case APIError.unauthorized = error { sessionEndedMessage = nil }
             throw error
         }
     }
