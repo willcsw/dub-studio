@@ -62,6 +62,9 @@ struct JobsSplitView: View {
                                        description: Text("Choose a job from the list, or tap + to start a new one."))
             }
         }
+        // Signed out (the shell goes away): stop audio and clear Now Playing / remote commands.
+        // Reversible, so a shell that comes back with its state still plays.
+        .onDisappear { player?.tearDown() }
         .task {
             env.uploads.onJobStarted = { [list] _ in Task { await list.refresh() } }
             await env.uploads.reconcile()

@@ -39,10 +39,32 @@ final class Player {
     @ObservationIgnored var dubbedLanguage: String
 
     @ObservationIgnored private let player = AVPlayer()
-    @ObservationIgnored private var timeObserver: Any?
-    @ObservationIgnored private var interruptionToken: NSObjectProtocol?
-    /// Debug aid for the reversible tear-down: true while the periodic time observer is installed.
-    var isObservingTime: Bool { timeObserver != nil }
+    /// Time updates, installed on first load/resume and again after `tearDown()` (reversible),
+    /// because the view's state — and this player — can outlive a disappear (split ↔ collapsed).
+    @ObservationIgnored private lazy var timeObservation = Registration<Any>(
+        make: { [weak self, player] in
+            player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
+                                           queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tick() }
+            }
+        },
+        release: { [player] token in player.removeTimeObserver(token) })
+    /// Audio-session interruptions (calls, alarms, Siri): same lifecycle as `timeObservation`.
+    @ObservationIgnored private lazy var interruptionObservation = Registration<NSObjectProtocol>(
+        make: { [weak self] in
+            NotificationCenter.default.addObserver(
+                forName: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(), queue: .main
+            ) { @Sendable [weak self] note in
+                let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
+                    .flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+                let options = AVAudioSession.InterruptionOptions(
+                    rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+                let began = type == .began
+                let shouldResume = type == .ended && options.contains(.shouldResume)
+                MainActor.assumeIsolated { self?.interrupted(began: began, shouldResume: shouldResume) }
+            }
+        },
+        release: { NotificationCenter.default.removeObserver($0) })
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
     @ObservationIgnored private var notificationTokens: [NSObjectProtocol] = []
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
@@ -62,28 +84,9 @@ final class Player {
         player.automaticallyWaitsToMinimizeStalling = true
     }
 
-    /// Time updates and audio-session interruptions. Installed on first use and again after
-    /// `tearDown()`, so a torn-down player works normally if it is used again.
     private func installObserversIfNeeded() {
-        if timeObserver == nil {
-            timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
-                                                          queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.tick() }
-            }
-        }
-        if interruptionToken == nil {
-            interruptionToken = NotificationCenter.default.addObserver(
-                forName: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(), queue: .main
-            ) { @Sendable [weak self] note in
-                let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
-                    .flatMap(AVAudioSession.InterruptionType.init(rawValue:))
-                let options = AVAudioSession.InterruptionOptions(
-                    rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
-                let began = type == .began
-                let shouldResume = type == .ended && options.contains(.shouldResume)
-                MainActor.assumeIsolated { self?.interrupted(began: began, shouldResume: shouldResume) }
-            }
-        }
+        timeObservation.ensure()
+        interruptionObservation.ensure()
     }
 
     /// The flag set when an interruption paused us, so only that pause is undone.
@@ -106,13 +109,11 @@ final class Player {
         refreshTask?.cancel()
         player.pause()
         player.replaceCurrentItem(with: nil)
-        if let timeObserver { player.removeTimeObserver(timeObserver) }
-        timeObserver = nil
+        timeObservation.cancel()
         statusObservation = nil
         notificationTokens.forEach(NotificationCenter.default.removeObserver)
         notificationTokens = []
-        if let interruptionToken { NotificationCenter.default.removeObserver(interruptionToken) }
-        interruptionToken = nil
+        interruptionObservation.cancel()
         pausedByInterruption = false
         for (command, target) in remoteTargets { command.removeTarget(target) }
         remoteTargets = []
