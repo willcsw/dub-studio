@@ -250,6 +250,9 @@ public struct Segment: Codable, Sendable, Hashable {
     }
 }
 
+/// `Anchor` for app code, where SwiftUI's `Anchor` shadows it.
+public typealias CommentAnchor = Anchor
+
 /// A comment range: offsets are UTF-16 code units into a line's exact stored text.
 public struct Anchor: Codable, Sendable, Hashable {
     public var startSeg: String

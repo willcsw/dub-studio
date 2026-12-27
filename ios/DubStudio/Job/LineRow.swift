@@ -3,34 +3,50 @@ import UIKit
 import DubStudioKit
 
 extension Color {
-    /// Translation text: #6b21a8 in light mode; a lighter purple (≥ 4.5:1 on dark backgrounds) in dark mode.
-    static let translation = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0xd8 / 255, green: 0xb4 / 255, blue: 0xfe / 255, alpha: 1)   // #d8b4fe
-            : UIColor(red: 0x6b / 255, green: 0x21 / 255, blue: 0xa8 / 255, alpha: 1)   // #6b21a8
-    })
+    /// Translation text (see `UIColor.translation`).
+    static let translation = Color(UIColor.translation)
 }
 
-/// One line's text in one column: exactly the stored string (never trimmed), selectable.
-///
-/// The slot Task 15 replaces with `SelectableText` (a `UITextView` with a "Comment" menu and highlights).
+/// A line's comment state: highlight ranges per column, the focused thread, and what selecting does.
+struct LineComments {
+    var source: [HighlightRange] = []
+    var target: [HighlightRange] = []
+    var focusedId: String?
+    /// Open threads starting on this line (the web's "💬 n" chip on narrow screens).
+    var threadIds: [String] = []
+    var onComment: (Side, CommentAnchor, String) -> Void
+    var onOpen: (String) -> Void
+}
+
+/// One line's text in one column: exactly the stored string (never trimmed), selectable, with
+/// comment highlights and a "Comment" edit-menu item.
 struct LineText: View {
     let text: String
     let segmentId: String
     let side: Side
+    let comments: LineComments?
 
     var body: some View {
-        Text(verbatim: text)
-            .font(.body)
-            .foregroundStyle(side == .target ? Color.translation : Color.primary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
-            .accessibilityHint(side == .target ? Text("Translation") : Text("Original"))
+        if let comments {
+            SelectableText(text: text, segmentId: segmentId, side: side,
+                           highlights: side == .target ? comments.target : comments.source,
+                           focusedThreadId: comments.focusedId,
+                           onComment: { comments.onComment(side, $0, $1) },
+                           onTapHighlight: comments.onOpen)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Text(verbatim: text)
+                .font(.body)
+                .foregroundStyle(side == .target ? Color.translation : Color.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .accessibilityHint(side == .target ? Text("Translation") : Text("Original"))
+        }
     }
 }
 
-/// What a line's long-press menu and buttons do. `comment` is nil until comments exist (Task 15).
+/// What a line's "…" menu and buttons do. `comment` is nil when commenting isn't possible.
 struct LineActions {
     var playLine: (Segment) -> Void
     var playOriginal: (Segment) -> Void
@@ -45,6 +61,7 @@ struct LineRow: View {
     let twoColumns: Bool
     let isPlaying: Bool
     let actions: LineActions
+    var comments: LineComments?
 
     private var target: String? { displayedTarget(segment) }
 
@@ -53,7 +70,7 @@ struct LineRow: View {
             if twoColumns {
                 HStack(alignment: .top, spacing: 20) {
                     gutter(vertical: true).frame(width: 64, alignment: .leading)
-                    LineText(text: segment.sourceText, segmentId: segment.id, side: .source)
+                    LineText(text: segment.sourceText, segmentId: segment.id, side: .source, comments: comments)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                     translationColumn.frame(maxWidth: .infinity, alignment: .topLeading)
                 }
@@ -61,15 +78,13 @@ struct LineRow: View {
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     gutter(vertical: false)
-                    LineText(text: segment.sourceText, segmentId: segment.id, side: .source)
+                    LineText(text: segment.sourceText, segmentId: segment.id, side: .source, comments: comments)
                     translationColumn
                 }
                 .padding(14)
                 .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
             }
         }
-        .contentShape(Rectangle())
-        .contextMenu { menu }
         .accessibilityElement(children: .contain)
         .accessibilityActions { menu }
         .id(segment.id)
@@ -100,6 +115,15 @@ struct LineRow: View {
                                           : Text("Play line \(segment.idx + 1) at \(formatTime(segment.startS))"))
             Text(verbatim: String(format: "%.1fs", segment.endS - segment.startS))
                 .accessibilityLabel(Text("\(String(format: "%.1f", segment.endS - segment.startS)) seconds"))
+            if !vertical { Spacer(minLength: 0) }
+            // The line's actions live here, not on a long-press, so a long-press selects text.
+            Menu { menu } label: {
+                Image(systemName: "ellipsis")
+                    .frame(minWidth: 32, minHeight: 28, alignment: vertical ? .leading : .trailing)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(Text("Line \(segment.idx + 1) actions"))
+            .accessibilityIdentifier("lineMenu-\(segment.idx + 1)")
         }
         .font(.caption.monospaced())
         .foregroundStyle(.secondary)
@@ -108,7 +132,7 @@ struct LineRow: View {
     @ViewBuilder private var translationColumn: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let target {
-                LineText(text: target, segmentId: segment.id, side: .target)
+                LineText(text: target, segmentId: segment.id, side: .target, comments: comments)
             } else {
                 Text("Not translated yet")
                     .foregroundStyle(.secondary)
@@ -134,8 +158,9 @@ struct LineRow: View {
 
     @ViewBuilder private var badges: some View {
         let speed = segment.ttsSpeed ?? 0
+        let threadIds = comments?.threadIds ?? []
         let hasBadges = segment.reviewStatus == "flagged" || segment.reviewStatus == "fixed" || segment.humanEdited
-            || isLong(segment) || speed > 1
+            || isLong(segment) || speed > 1 || !threadIds.isEmpty
         if hasBadges {
             FlowLayout(spacing: 6) {
                 if segment.reviewStatus == "flagged" { Badge(text: String(localized: "Flagged"), color: .orange) }
@@ -148,6 +173,17 @@ struct LineRow: View {
                 if speed > 1 {
                     Text("spoken at \(speed.formatted(.number.precision(.fractionLength(0...2))))×")
                         .font(.caption).foregroundStyle(.secondary)
+                }
+                if let first = threadIds.first, let comments {
+                    Button { comments.onOpen(first) } label: {
+                        Label { Text(verbatim: "\(threadIds.count)") } icon: { Image(systemName: "text.bubble") }
+                            .font(.caption)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color(HighlightColors.normal), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("\(threadIds.count) comments on this line"))
                 }
             }
         }

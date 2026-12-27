@@ -51,7 +51,7 @@ struct JobsSplitView: View {
                 }
         } detail: {
             if let id = selection, let player, player.jobId == id {
-                JobView(api: env.api, cache: env.session.cache, jobId: id, player: player,
+                JobView(api: env.api, cache: env.session.cache, jobId: id, me: me, player: player,
                         languageLabel: list.languageLabel) {
                     select(nil)
                     Task { await list.refresh() }

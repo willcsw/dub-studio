@@ -20,6 +20,13 @@ final class FakeAPI: DubAPI, @unchecked Sendable {
         var continueCalls: [String] = []
         var saveLineCalls: [(segmentId: String, text: String)] = []
         var audioCalls: [AudioSource] = []
+        var commentsCalls = 0
+        var createThreadCalls: [(side: Side, anchor: Anchor, quote: String, body: String)] = []
+        var replyCalls: [(threadId: String, body: String)] = []
+        var editCommentCalls: [(commentId: String, body: String)] = []
+        var deleteCommentCalls: [String] = []
+        var setStatusCalls: [(threadId: String, status: ThreadStatus)] = []
+        var markReadCalls: [String] = []
     }
     private let lock = OSAllocatedUnfairLock(initialState: State())
     var state: State { lock.withLock { $0 } }
@@ -108,12 +115,39 @@ final class FakeAPI: DubAPI, @unchecked Sendable {
     }
     func downloadDub(jobId: String) async throws -> URL { fatalError("unused") }
     func export(jobId: String, format: ExportFormat, lang: Side) async throws -> URL { fatalError("unused") }
-    func comments(jobId: String) async throws -> [ThreadDTO] { fatalError("unused") }
-    func createThread(jobId: String, side: Side, anchor: Anchor, quote: String, body: String) async throws -> String { fatalError("unused") }
-    func reply(threadId: String, body: String) async throws -> String { fatalError("unused") }
-    func editComment(commentId: String, body: String) async throws { fatalError("unused") }
-    func deleteComment(commentId: String) async throws { fatalError("unused") }
-    func setStatus(threadId: String, status: ThreadStatus) async throws { fatalError("unused") }
-    func markRead(threadId: String) async throws { fatalError("unused") }
-    func members() async throws -> [Member] { fatalError("unused") }
+    var commentsResult: Result<[ThreadDTO], Error> = .success([])
+    var createThreadResult: Result<String, Error> = .success("new-thread")
+    var commentActionResult: Result<Void, Error> = .success(())
+    var membersResult: Result<[Member], Error> = .success([])
+
+    func comments(jobId: String) async throws -> [ThreadDTO] {
+        lock.withLock { $0.commentsCalls += 1 }
+        return try commentsResult.get()
+    }
+    func createThread(jobId: String, side: Side, anchor: Anchor, quote: String, body: String) async throws -> String {
+        lock.withLock { $0.createThreadCalls.append((side, anchor, quote, body)) }
+        return try createThreadResult.get()
+    }
+    func reply(threadId: String, body: String) async throws -> String {
+        lock.withLock { $0.replyCalls.append((threadId, body)) }
+        try commentActionResult.get()
+        return "new-comment"
+    }
+    func editComment(commentId: String, body: String) async throws {
+        lock.withLock { $0.editCommentCalls.append((commentId, body)) }
+        try commentActionResult.get()
+    }
+    func deleteComment(commentId: String) async throws {
+        lock.withLock { $0.deleteCommentCalls.append(commentId) }
+        try commentActionResult.get()
+    }
+    func setStatus(threadId: String, status: ThreadStatus) async throws {
+        lock.withLock { $0.setStatusCalls.append((threadId, status)) }
+        try commentActionResult.get()
+    }
+    func markRead(threadId: String) async throws {
+        lock.withLock { $0.markReadCalls.append(threadId) }
+        try commentActionResult.get()
+    }
+    func members() async throws -> [Member] { try membersResult.get() }
 }

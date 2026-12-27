@@ -16,11 +16,16 @@ struct JobView: View {
     @State private var exports: Exports
     @State private var editing: EditLineModel?
     @State private var confirmDelete = false
+    @State private var comments: CommentsModel
+    /// The comments list is open (the pane also opens for a focused thread or a new comment).
+    @State private var commentsListOpen = false
+    /// The line to scroll to (a thread picked in the comments list).
+    @State private var scrollTarget: String?
     @Environment(\.scenePhase) private var scenePhase
 
     private struct PollKey: Equatable { var active: Bool; var interval: Duration }
 
-    init(api: any DubAPI, cache: Cache, jobId: String, player: Player,
+    init(api: any DubAPI, cache: Cache, jobId: String, me: Me, player: Player,
          languageLabel: @escaping (String) -> String, onDeleted: @escaping () -> Void) {
         self.api = api
         self.player = player
@@ -28,6 +33,7 @@ struct JobView: View {
         self.onDeleted = onDeleted
         _model = State(initialValue: JobModel(jobId: jobId, api: api, cache: cache))
         _exports = State(initialValue: Exports(api: api, jobId: jobId))
+        _comments = State(initialValue: CommentsModel(jobId: jobId, api: api, me: me))
     }
 
     var body: some View {
@@ -49,6 +55,24 @@ struct JobView: View {
                 guard scenePhase == .active else { return }
                 await model.poll()
             }
+            .task(id: scenePhase == .active) {
+                guard scenePhase == .active else { return }
+                await comments.poll()
+            }
+            .inspector(isPresented: commentsPresented) {
+                CommentsPane(model: comments, onSelect: selectThread) { commentsPresented.wrappedValue = false }
+                    .inspectorColumnWidth(min: 300, ideal: 360, max: 460)
+            }
+            .overlay(alignment: .bottom) {
+                if !commentsPresented.wrappedValue, let error = comments.error {
+                    ToastView(text: error)
+                        .padding(.bottom, 80)
+                        .task(id: error) {
+                            try? await Task.sleep(for: .seconds(2.5))
+                            if comments.error == error { comments.error = nil }
+                        }
+                }
+            }
             .onChange(of: scenePhase) { old, phase in
                 if phase == .active, old == .background { Task { await model.refresh() } }
             }
@@ -61,7 +85,10 @@ struct JobView: View {
             // Only pause: the view can disappear and come back with its state (split ↔ collapsed).
             .onDisappear { player.pause() }
             .sheet(item: $editing) { edit in
-                EditLineView(model: edit) { saved in model.lineSaved(saved) }
+                EditLineView(model: edit) { saved in
+                    model.lineSaved(saved)
+                    Task { await comments.refresh() }   // highlights on the line may have moved
+                }
             }
             .confirmationDialog("Delete this job, its transcript and all its audio?",
                                 isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -80,6 +107,7 @@ struct JobView: View {
 
     @ViewBuilder private var content: some View {
         if let job = model.job {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header(job)
@@ -105,13 +133,22 @@ struct JobView: View {
                                    originalLanguage: languageLabel(job.sourceLang),
                                    dubbedLanguage: languageLabel(job.targetLang),
                                    playingLine: playingLine,
-                                   actions: lineActions(hasDub: job.outputPath != nil))
+                                   actions: lineActions(hasDub: job.outputPath != nil),
+                                   comments: comments.hasLoaded ? comments : nil,
+                                   onComment: { side, anchor, quote in comments.startDraft(side: side, anchor: anchor, quote: quote) },
+                                   onOpenThread: { id in Task { await comments.open(id) } })
                 }
                 .padding()
                 .frame(maxWidth: 1100)
                 .frame(maxWidth: .infinity)
             }
-            .refreshable { await model.refresh() }
+            .refreshable { await model.refresh(); await comments.refresh() }
+            .onChange(of: scrollTarget) { _, target in
+                guard let target else { return }
+                withAnimation { proxy.scrollTo(target, anchor: .center) }
+                scrollTarget = nil
+            }
+            }
         } else if let error = model.errorMessage {
             ContentUnavailableView {
                 Label("Couldn't load this job", systemImage: "exclamationmark.triangle")
@@ -155,6 +192,24 @@ struct JobView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button { commentsListOpen = true; comments.focusedId = nil } label: {
+                Label {
+                    Text("Comments (\(comments.openCount))")
+                } icon: {
+                    Image(systemName: "text.bubble")
+                        .overlay(alignment: .topTrailing) {
+                            if comments.unreadCount > 0 {
+                                Circle().fill(.indigo).frame(width: 9, height: 9).offset(x: 4, y: -3)
+                            }
+                        }
+                }
+            }
+            .accessibilityLabel(comments.unreadCount > 0
+                ? Text("Comments (\(comments.openCount)), \(comments.unreadCount) new")
+                : Text("Comments (\(comments.openCount))"))
+            .accessibilityIdentifier("commentsButton")
+        }
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 if let job = model.job {
@@ -206,8 +261,37 @@ struct JobView: View {
             playOriginal: { player.play(.original, from: $0.startS) },
             playDub: hasDub ? { player.play(.dubbed, from: $0.startS) } : nil,
             edit: { seg in editing = EditLineModel(jobId: model.jobId, segment: seg, api: api) },
-            comment: nil   // Task 15 supplies "Comment on line".
+            comment: comments.canComment ? { commentOnLine($0) } : nil
         )
+    }
+
+    /// The comments sheet (compact) / inspector (regular): open for the list, a thread or a new comment.
+    private var commentsPresented: Binding<Bool> {
+        Binding(get: { commentsListOpen || comments.focusedId != nil },
+                set: { open in
+                    if !open {
+                        commentsListOpen = false
+                        comments.close()
+                    }
+                })
+    }
+
+    /// "Comment on line": the whole translation (or the original when there's no translation yet).
+    private func commentOnLine(_ seg: Segment) {
+        let target = displayedTarget(seg)
+        let (side, text) = target.map { (Side.target, $0) } ?? (.source, seg.sourceText)
+        guard let (anchor, quote) = anchorFor(range: NSRange(location: 0, length: utf16Length(text)), text: text,
+                                              segmentId: seg.id, side: side) else { return }
+        comments.startDraft(side: side, anchor: anchor, quote: quote)
+    }
+
+    /// A thread picked in the list: open it, and for a highlighted one show its line.
+    private func selectThread(_ t: ThreadDTO) {
+        Task { await comments.open(t.id) }
+        if t.status == "open", let anchor = t.anchor {
+            model.filter = .all
+            scrollTarget = anchor.startSeg
+        }
     }
 
     private func syncPlayer() {

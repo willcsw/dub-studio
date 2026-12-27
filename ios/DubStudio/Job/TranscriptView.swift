@@ -9,6 +9,10 @@ struct TranscriptView: View {
     let dubbedLanguage: String
     let playingLine: Int?
     let actions: LineActions
+    /// Nil until the comments have loaded (lines then show plain selectable text).
+    var comments: CommentsModel?
+    var onComment: (Side, CommentAnchor, String) -> Void = { _, _, _ in }
+    var onOpenThread: (String) -> Void = { _ in }
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
 
@@ -44,9 +48,11 @@ struct TranscriptView: View {
                     .accessibilityHidden(true)
                     Divider()
                 }
+                let ranges = highlightRanges
                 LazyVStack(alignment: .leading, spacing: twoColumns ? 0 : 10) {
                     ForEach(model.lines, id: \.id) { line in
-                        LineRow(segment: line, twoColumns: twoColumns, isPlaying: playingLine == line.idx, actions: actions)
+                        LineRow(segment: line, twoColumns: twoColumns, isPlaying: playingLine == line.idx, actions: actions,
+                                comments: lineComments(line, ranges))
                         if twoColumns { Divider() }
                     }
                 }
@@ -57,6 +63,26 @@ struct TranscriptView: View {
                 .foregroundStyle(.secondary)
                 .padding(.top, 4)
         }
+    }
+
+    /// Each line's highlight ranges in both columns (offsets are UTF-16, as the backend's).
+    private var highlightRanges: (source: [String: [HighlightRange]], target: [String: [HighlightRange]])? {
+        guard let comments else { return nil }
+        let segs = model.segments
+        let order = segs.map(\.id)
+        let src = Dictionary(segs.map { ($0.id, utf16Length($0.sourceText)) }, uniquingKeysWith: { a, _ in a })
+        let tgt = Dictionary(segs.map { ($0.id, utf16Length(displayedTarget($0) ?? "")) }, uniquingKeysWith: { a, _ in a })
+        return (comments.highlights(side: .source, order: order, lengths: src),
+                comments.highlights(side: .target, order: order, lengths: tgt))
+    }
+
+    private func lineComments(_ line: Segment,
+                              _ ranges: (source: [String: [HighlightRange]], target: [String: [HighlightRange]])?) -> LineComments? {
+        guard let comments, let ranges else { return nil }
+        return LineComments(source: ranges.source[line.id] ?? [], target: ranges.target[line.id] ?? [],
+                            focusedId: comments.focusedId,
+                            threadIds: comments.threadsStarting(on: line.id).map(\.id),
+                            onComment: onComment, onOpen: onOpenThread)
     }
 
     private var filterMenu: some View {
