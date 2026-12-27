@@ -293,6 +293,24 @@ private struct PT: Equatable {
         #expect(m.error == "Not yours.")
     }
 
+    /// Fix round 1: "All comments" from a thread opened by a highlight/chip/new post shows the list, not a closed pane.
+    @Test func allCommentsFromAFocusedThreadShowsTheList() async {
+        let api = FakeAPI()
+        api.commentsResult = .success([makeThread("a")])
+        let m = CommentsModel(jobId: "j1", api: api, me: me)
+        await m.refresh()
+        #expect(!m.isPanePresented)
+        await m.open("a")              // highlight tap, chip, or a just-posted thread
+        #expect(m.isPanePresented)
+        m.showList()
+        #expect(m.isPanePresented)
+        #expect(m.listOpen)
+        #expect(m.focusedId == nil)
+        m.close()
+        #expect(!m.isPanePresented)
+        #expect(!m.listOpen)
+    }
+
     @Test func copyLinkURL() {
         #expect(CommentsModel.link(jobId: "j1", threadId: "t2").absoluteString
                 == "https://dub-studio-zeta.vercel.app/studio/jobs/j1?comment=t2")

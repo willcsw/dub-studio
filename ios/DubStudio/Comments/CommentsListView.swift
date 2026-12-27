@@ -45,7 +45,7 @@ struct CommentsListView: View {
                 }
                 HStack(spacing: 6) {
                     if t.comments.count > 1 {
-                        if t.comments.count == 2 { Text("1 reply") } else { Text("\(t.comments.count - 1) replies") }
+                        Text("\(t.comments.count - 1) replies")
                     }
                     Text(verbatim: ago(t.updatedAt))
                 }
@@ -107,7 +107,7 @@ struct CommentsPane: View {
             .toolbar {
                 if model.focusedId != nil && model.focusedId != draftThreadId {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button { model.focusedId = nil } label: { Label("All comments", systemImage: "chevron.backward") }
+                        Button { model.showList() } label: { Label("All comments", systemImage: "chevron.backward") }
                             .labelStyle(.titleAndIcon)
                             .accessibilityIdentifier("allComments")
                     }

@@ -40,7 +40,6 @@ public enum CommentsTab: String, CaseIterable, Sendable { case open, resolved }
 @Observable @MainActor
 public final class CommentsModel {
     public static let pollInterval: Duration = .seconds(5)
-    public static let staleMessage = "The text changed, select again."
     public static let webBase = URL(string: "https://dub-studio-zeta.vercel.app")!
 
     public let jobId: String
@@ -51,6 +50,8 @@ public final class CommentsModel {
     /// The thread shown (highlight darker, card open), else nil.
     public var focusedId: String?
     public private(set) var draft: CommentDraft?
+    /// The comments list is showing (the pane also shows for a focused thread or the draft).
+    public private(set) var listOpen = false
     /// The last action's failure (server text verbatim), shown as a toast.
     public var error: String?
 
@@ -69,6 +70,8 @@ public final class CommentsModel {
     public var openCount: Int { threads.filter { $0.status == "open" }.count }
     /// Unread open threads (the web's "n new").
     public var unreadCount: Int { threads.filter { $0.unread && $0.status == "open" }.count }
+    /// Whether the comments sheet (compact) / inspector (regular) is up.
+    public var isPanePresented: Bool { listOpen || focusedId != nil }
     public var focused: ThreadDTO? { focusedId.flatMap { id in threads.first { $0.id == id } } }
 
     public func thread(_ id: String) -> ThreadDTO? { threads.first { $0.id == id } }
@@ -142,7 +145,15 @@ public final class CommentsModel {
         try? await api.markRead(threadId: threadId)
     }
 
+    /// Show every thread ("Comments" button, or "All comments" from a thread).
+    public func showList() {
+        listOpen = true
+        focusedId = nil
+    }
+
+    /// Dismiss the pane: no list, no focus, no draft.
     public func close() {
+        listOpen = false
         focusedId = nil
         draft = nil
     }

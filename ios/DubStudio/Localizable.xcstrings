@@ -213,16 +213,78 @@
     "Open": {},
     "Resolved": {},
     "No comments here.": {},
-    "%lld replies": {},
+    "%lld replies": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld reply"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld replies"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Comments": {},
     "All comments": {},
     "Close": {},
     "Link copied": {},
     "Line %lld actions": {},
-    "%lld comments on this line": {},
-    "Comments (%lld)": {},
-    "Comments (%lld), %lld new": {},
-    "1 reply": {}
+    "%lld comments on this line": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld comment on this line"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld comments on this line"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Comments (%lld)": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Comments (%lld)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Comments (%lld)"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld new": {}
   },
   "version": "1.0"
 }

@@ -17,8 +17,6 @@ struct JobView: View {
     @State private var editing: EditLineModel?
     @State private var confirmDelete = false
     @State private var comments: CommentsModel
-    /// The comments list is open (the pane also opens for a focused thread or a new comment).
-    @State private var commentsListOpen = false
     /// The line to scroll to (a thread picked in the comments list).
     @State private var scrollTarget: String?
     @Environment(\.scenePhase) private var scenePhase
@@ -193,7 +191,7 @@ struct JobView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Button { commentsListOpen = true; comments.focusedId = nil } label: {
+            Button { comments.showList() } label: {
                 Label {
                     Text("Comments (\(comments.openCount))")
                 } icon: {
@@ -206,7 +204,7 @@ struct JobView: View {
                 }
             }
             .accessibilityLabel(comments.unreadCount > 0
-                ? Text("Comments (\(comments.openCount)), \(comments.unreadCount) new")
+                ? Text("Comments (\(comments.openCount))") + Text(verbatim: ", ") + Text("\(comments.unreadCount) new")
                 : Text("Comments (\(comments.openCount))"))
             .accessibilityIdentifier("commentsButton")
         }
@@ -267,13 +265,7 @@ struct JobView: View {
 
     /// The comments sheet (compact) / inspector (regular): open for the list, a thread or a new comment.
     private var commentsPresented: Binding<Bool> {
-        Binding(get: { commentsListOpen || comments.focusedId != nil },
-                set: { open in
-                    if !open {
-                        commentsListOpen = false
-                        comments.close()
-                    }
-                })
+        Binding(get: { comments.isPanePresented }, set: { if !$0 { comments.close() } })
     }
 
     /// "Comment on line": the whole translation (or the original when there's no translation yet).

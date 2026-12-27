@@ -145,6 +145,12 @@ struct SelectableText: UIViewRepresentable {
             true
         }
 
+        /// Wait for the text view's double-tap to fail, so double-tapping a word inside a highlight selects it.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+            guard let tap = other as? UITapGestureRecognizer, other.view === g.view else { return false }
+            return tap.numberOfTapsRequired >= 2
+        }
+
         @objc func tapped(_ g: UITapGestureRecognizer) {
             guard g.state == .ended, let tv = g.view as? UITextView,
                   let id = thread(at: g.location(in: tv), in: tv) else { return }
