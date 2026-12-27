@@ -76,9 +76,10 @@ redesign.
 - **Push notifications.** They need the paid Apple Developer Program. The
   data model and settings screen leave room for them (see "Later").
 - **Universal links** (opening comment emails in the app). They also need
-  the paid program. The app does support a custom scheme,
-  `dubstudio://jobs/<id>?comment=<thread>`, for internal use and the
-  future.
+  the paid program. The custom URL scheme was cut too: nothing uses it
+  yet.
+- **Sharing files through the Share extension.** v1 shares YouTube links
+  only; files are uploaded in the app.
 - **Android.**
 - **The admin Members screen.** Inviting and removing people stays on the
   website.
@@ -418,7 +419,9 @@ built test-first in the existing Node test setup.
 
 **Will decided:** automated tests never touch the live database, live
 email or paid services.
-- **A separate free Supabase project, `dub-studio-test`.**
+- **A separate local Supabase database** (Docker, via the Supabase CLI).
+  Changed after review: the free plan's 2-project limit counts across all
+  organisations, and a local stack also catches sign-in emails.
   - The same migrations are applied (0001–0006 plus new ones), plus the
     grants and the auth settings needed for sign-in.
   - It is seeded with a test admin and a test member, and a finished
