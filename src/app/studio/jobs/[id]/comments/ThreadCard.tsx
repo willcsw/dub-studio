@@ -64,6 +64,7 @@ export function ThreadCard(props: {
   const { thread: t, me, focused, actions } = props;
   const [editing, setEditing] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const canComment = !!me?.memberId;
   const names = new Map(props.members.map((m) => [m.id, m.name]));
   // A clock that ticks only while an answer is pending, so "thinking" turns into "failed" after 120 s.
@@ -180,7 +181,18 @@ export function ThreadCard(props: {
         <p className="mt-2 text-sm text-red-700">
           PodBridge AI couldn&apos;t answer.{" "}
           {canComment && (
-            <button className="font-semibold underline" onClick={(e) => (e.stopPropagation(), void actions.askAi(t.id))}>Try again</button>
+            <button
+              disabled={retrying}
+              className="font-semibold underline disabled:opacity-50"
+              onClick={async (e) => {
+                e.stopPropagation();
+                setRetrying(true);
+                await actions.askAi(t.id);
+                setRetrying(false);
+              }}
+            >
+              Try again
+            </button>
           )}
         </p>
       )}

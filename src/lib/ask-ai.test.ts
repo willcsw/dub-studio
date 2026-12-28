@@ -61,7 +61,7 @@ function fakeDeps(over: Partial<AskDeps> = {}) {
       comments: [{ ai: false, text: "Explain this" }],
     }),
     ask: async () => ({ value: { answer: "  **Fine.** " }, model: "deepseek-flash" }),
-    finish: async (_id, claimedAt, answer, model) => { log.push(`finish ${claimedAt} ${answer} ${model}`); return true; },
+    finish: async (_id, claimedAt, answer, model, askId) => { log.push(`finish ${claimedAt} ${answer} ${model} ${askId}`); return true; },
     fail: async (_id, claimedAt) => { log.push(`fail ${claimedAt}`); },
     ...over,
   };
@@ -70,21 +70,27 @@ function fakeDeps(over: Partial<AskDeps> = {}) {
 
 test("answerThread posts the cleaned answer for its claim", async () => {
   const { deps, log } = fakeDeps();
-  await answerThread("t1", T1, deps);
-  assert.deepEqual(log, [`finish ${T1} **Fine.** deepseek-flash`]);
+  await answerThread("t1", T1, 7, deps);
+  assert.deepEqual(log, [`finish ${T1} **Fine.** deepseek-flash 7`]);
 });
 
 test("answerThread marks failure when the model fails or answers empty", async () => {
   const a = fakeDeps({ ask: async () => { throw new Error("down"); } });
-  await answerThread("t1", T1, a.deps);
+  await answerThread("t1", T1, 7, a.deps);
   assert.deepEqual(a.log, [`fail ${T1}`]);
   const b = fakeDeps({ ask: async () => ({ value: { answer: " " }, model: "m" }) });
-  await answerThread("t1", T1, b.deps);
+  await answerThread("t1", T1, 7, b.deps);
   assert.deepEqual(b.log, [`fail ${T1}`]);
 });
 
 test("answerThread does nothing for an expired claim", async () => {
   const { deps, log } = fakeDeps({ load: async () => ({ ...(await fakeDeps().deps.load("t1"))!, requestedAt: "2026-12-29T00:00:02.000Z" }) });
-  await answerThread("t1", T1, deps);
+  await answerThread("t1", T1, 7, deps);
   assert.deepEqual(log, []);
+});
+
+test("answerThread never answers its own answer", async () => {
+  const { deps, log } = fakeDeps({ load: async () => ({ ...(await fakeDeps().deps.load("t1"))!, comments: [{ ai: false, text: "Q" }, { ai: true, text: "A" }] }) });
+  await answerThread("t1", T1, 7, deps);
+  assert.deepEqual(log, [`fail ${T1}`]);
 });

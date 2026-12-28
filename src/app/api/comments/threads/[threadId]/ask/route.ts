@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { json, readJson, withSession } from "@/lib/api";
-import { MAX_QUESTION_CHARS, answerThread, claimThread, reserveAsk } from "@/lib/ask-ai";
+import { MAX_QUESTION_CHARS, answerThread, claimThread, releaseAsk, reserveAsk } from "@/lib/ask-ai";
 import { SIGN_IN_TO_COMMENT, member } from "@/lib/comment-input";
 import { addReply } from "@/lib/comments";
 import { db, must } from "@/lib/supabase";
@@ -21,14 +21,15 @@ export const POST = withSession<Ctx>(async (request, { params }, session) => {
   const exists = must(await db().from("dub_comment_threads").select("id").eq("id", threadId).maybeSingle());
   if (!exists) return json({ error: "Not found" }, 404);
 
-  const claimedAt = await claimThread(threadId, !question);
-  if (!claimedAt) return json({ error: question ? "PodBridge AI is still answering." : "Nothing to retry." }, 409);
+  // The cap first, so a capped request never touches the thread.
   const reserved = await reserveAsk(actor.memberId, threadId);
-  if ("error" in reserved) {
-    must(await db().from("dub_comment_threads").update({ ai_status: "failed" }).eq("id", threadId).eq("ai_requested_at", claimedAt));
-    return json({ error: reserved.error }, 429);
+  if ("error" in reserved) return json({ error: reserved.error }, 429);
+  const claimedAt = await claimThread(threadId, !question);
+  if (!claimedAt) {
+    await releaseAsk(reserved.id);
+    return json({ error: question ? "PodBridge AI is still answering." : "Nothing to retry." }, 409);
   }
   if (question) await addReply(threadId, actor, question, { notify: false });
-  after(() => answerThread(threadId, claimedAt));
+  after(() => answerThread(threadId, claimedAt, reserved.id));
   return json({ ok: true });
 });

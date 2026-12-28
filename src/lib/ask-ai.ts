@@ -90,12 +90,12 @@ export type AskDeps = {
   load(threadId: string): Promise<AskLoad | null>;
   ask(p: { system: string; context: string; prompt: string; signal: AbortSignal }): Promise<{ value: { answer?: unknown }; model: string }>;
   /** Posts the answer if the claim still holds; false when it expired meanwhile. */
-  finish(threadId: string, claimedAt: string, answer: string, model: string): Promise<boolean>;
+  finish(threadId: string, claimedAt: string, answer: string, model: string, askId: number | null): Promise<boolean>;
   fail(threadId: string, claimedAt: string): Promise<void>;
 };
 
 /** Answer the thread's latest question. Never throws. */
-export async function answerThread(threadId: string, claimedAt: string, deps: AskDeps = liveDeps()): Promise<void> {
+export async function answerThread(threadId: string, claimedAt: string, askId: number | null, deps: AskDeps = liveDeps()): Promise<void> {
   try {
     const t = await deps.load(threadId);
     // Deleted, or a newer claim owns it. (Postgres and JS print timestamps differently.)
@@ -106,7 +106,9 @@ export async function answerThread(threadId: string, claimedAt: string, deps: As
     const byId = new Map(t.segments.map((s) => [s.id, s]));
     const lines = ids.map((id) => byId.get(id)!).map((s) => ({ idx: s.idx, source: s.source_text, translation: s.final_text ?? s.draft_text ?? "" }));
     const turns = t.comments.slice(-HISTORY - 1);
-    const question = turns.at(-1)?.text ?? "";
+    // The last comment must be a person's question, never the AI's own answer.
+    if (!turns.length || turns.at(-1)!.ai) throw new Error("no question to answer");
+    const question = turns.at(-1)!.text;
     const { system, context, prompt } = buildAskPrompt({
       title: t.jobTitle,
       sourceLang: label(t.sourceLang),
@@ -120,7 +122,7 @@ export async function answerThread(threadId: string, claimedAt: string, deps: As
     const res = await deps.ask({ system, context, prompt, signal: AbortSignal.timeout(ASK_DEADLINE_MS) });
     const answer = cleanAnswer(res.value.answer);
     if (!answer) throw new Error("empty answer");
-    await deps.finish(threadId, claimedAt, answer, res.model);
+    await deps.finish(threadId, claimedAt, answer, res.model, askId);
   } catch (err) {
     console.error(`[ask-ai] thread ${threadId}: ${(err as Error).message}`);
     await deps.fail(threadId, claimedAt).catch(() => {});
@@ -163,7 +165,7 @@ function liveDeps(): AskDeps {
         schema: { type: "object", properties: { answer: { type: "string" } }, required: ["answer"], additionalProperties: false },
       });
     },
-    async finish(threadId, claimedAt, answer, model) {
+    async finish(threadId, claimedAt, answer, model, askId) {
       const { db, must } = await import("@/lib/supabase");
       // Clear the claim first: only the request that still owns it may post.
       const cleared = must(
@@ -177,9 +179,7 @@ function liveDeps(): AskDeps {
       ) as { id: string }[];
       if (!cleared.length) return false;
       must(await db().from("dub_comments").insert({ thread_id: threadId, author_id: null, is_ai: true, ai_model: model, body: answer, mentions: [] }));
-      must(
-        await db().from("dub_ai_asks").update({ answer, model }).eq("thread_id", threadId).is("answer", null),
-      );
+      if (askId !== null) must(await db().from("dub_ai_asks").update({ answer, model }).eq("id", askId));
       return true;
     },
     async fail(threadId, claimedAt) {
@@ -193,21 +193,37 @@ function liveDeps(): AskDeps {
 /* Cap and claims (used by the routes)                                  */
 /* ------------------------------------------------------------------ */
 
-/** Count today's asks (UTC); returns the limit message, else reserves one. */
+/**
+ * Reserve one of today's asks (UTC). Inserts first, then counts rows up to
+ * ours, so simultaneous requests can't all slip under the cap.
+ */
 export async function reserveAsk(memberId: string, threadId: string | null): Promise<{ error: string } | { id: number }> {
   const { db, must } = await import("@/lib/supabase");
   const day = new Date();
   day.setUTCHours(0, 0, 0, 0);
+  const row = must(await db().from("dub_ai_asks").insert({ member_id: memberId, thread_id: threadId }).select("id").single()) as { id: number };
   const { count, error } = await db()
     .from("dub_ai_asks")
     .select("id", { count: "exact", head: true })
     .eq("member_id", memberId)
-    .gte("created_at", day.toISOString());
-  if (error) throw new Error(error.message);
+    .gte("created_at", day.toISOString())
+    .lt("id", row.id);
+  if (error) {
+    await releaseAsk(row.id);
+    throw new Error(error.message);
+  }
   const limited = checkAskLimit(count ?? 0);
-  if (limited) return { error: limited };
-  const row = must(await db().from("dub_ai_asks").insert({ member_id: memberId, thread_id: threadId }).select("id").single()) as { id: number };
+  if (limited) {
+    await releaseAsk(row.id);
+    return { error: limited };
+  }
   return row;
+}
+
+/** Give a reserved ask back (the request didn't reach the model). */
+export async function releaseAsk(askId: number) {
+  const { db, must } = await import("@/lib/supabase");
+  must(await db().from("dub_ai_asks").delete().eq("id", askId));
 }
 
 export async function linkAsk(askId: number, threadId: string) {

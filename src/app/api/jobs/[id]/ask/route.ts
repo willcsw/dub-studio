@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { json, readJson, withSession } from "@/lib/api";
-import { MAX_QUESTION_CHARS, MAX_QUOTE_CHARS, answerThread, linkAsk, reserveAsk } from "@/lib/ask-ai";
+import { MAX_QUESTION_CHARS, MAX_QUOTE_CHARS, answerThread, linkAsk, releaseAsk, reserveAsk } from "@/lib/ask-ai";
 import { SIGN_IN_TO_COMMENT, member, parseAnchor } from "@/lib/comment-input";
 import { createThread } from "@/lib/comments";
 import { db, must } from "@/lib/supabase";
@@ -29,12 +29,22 @@ export const POST = withSession<Ctx>(async (request, { params }, session) => {
   if ("error" in reserved) return json({ error: reserved.error }, 429);
   const claimedAt = new Date().toISOString();
   // No emails for questions to the AI (only for people it @mentions).
-  const created = await createThread(id, actor, { side, anchor, quote, body: question }, {
-    notify: false,
-    extra: { ai_status: "pending", ai_requested_at: claimedAt },
-  });
-  if (created === "stale") return json({ error: "The text changed, select again." }, 409);
-  await linkAsk(reserved.id, created.id);
-  after(() => answerThread(created.id, claimedAt));
+  let created: Awaited<ReturnType<typeof createThread>>;
+  try {
+    created = await createThread(id, actor, { side, anchor, quote, body: question }, {
+      notify: false,
+      extra: { ai_status: "pending", ai_requested_at: claimedAt },
+    });
+  } catch (err) {
+    await releaseAsk(reserved.id);
+    throw err;
+  }
+  if (created === "stale") {
+    await releaseAsk(reserved.id);
+    return json({ error: "The text changed, select again." }, 409);
+  }
+  const threadId = created.id;
+  await linkAsk(reserved.id, threadId);
+  after(() => answerThread(threadId, claimedAt, reserved.id));
   return json({ id: created.id });
 });
