@@ -14,7 +14,10 @@ export function Composer(props: {
   placeholder: string;
   submitLabel: string;
   autoFocus?: boolean;
+  maxLength?: number;
   onSubmit(body: string): Promise<boolean>;
+  /** An extra button left of submit (e.g. "Ask AI" in an AI thread). */
+  secondary?: { label: string; onSubmit(body: string): Promise<boolean> };
   onCancel?(): void;
 }) {
   const start = fromStored(props.initial ?? "");
@@ -54,11 +57,11 @@ export function Composer(props: {
     caret.current = before.length;
   }
 
-  async function submit() {
+  async function submit(send = props.onSubmit) {
     const body = toStored(text.trim(), picked.filter((p) => text.includes(`@${p.name}`)));
     if (!body) return;
     setBusy(true);
-    const ok = await props.onSubmit(body);
+    const ok = await send(body);
     setBusy(false);
     if (ok) {
       setText("");
@@ -73,7 +76,7 @@ export function Composer(props: {
         value={text}
         autoFocus={props.autoFocus}
         rows={2}
-        maxLength={4000}
+        maxLength={props.maxLength ?? 4000}
         placeholder={props.placeholder}
         onChange={(e) => onChange(e.target.value, e.target.selectionStart)}
         onKeyDown={(e) => {
@@ -107,10 +110,20 @@ export function Composer(props: {
             Cancel
           </button>
         )}
+        {props.secondary && (
+          <button
+            type="button"
+            disabled={busy || !text.trim()}
+            onClick={() => submit(props.secondary!.onSubmit)}
+            className="rounded-lg px-3 py-1.5 text-sm font-semibold text-indigo-700 ring-1 ring-indigo-300 hover:bg-indigo-50 disabled:opacity-50"
+          >
+            {props.secondary.label}
+          </button>
+        )}
         <button
           type="button"
           disabled={busy || !text.trim()}
-          onClick={submit}
+          onClick={() => submit()}
           className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
         >
           {busy ? "Saving…" : props.submitLabel}

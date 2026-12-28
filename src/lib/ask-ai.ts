@@ -6,11 +6,9 @@
  */
 import type { Side } from "@/lib/comments";
 
-export const ASK_LIMIT_PER_DAY = 30;
-export const MAX_QUOTE_CHARS = 1000;
-export const MAX_QUESTION_CHARS = 500;
-/** A pending answer older than this is treated as failed (and may be retried). */
-export const PENDING_MS = 120_000;
+import { ASK_LIMIT_PER_DAY, PENDING_MS } from "@/lib/ask-ai-shared";
+
+export { ASK_LIMIT_PER_DAY, MAX_QUESTION_CHARS, MAX_QUOTE_CHARS, PENDING_MS, aiState } from "@/lib/ask-ai-shared";
 /** The whole model call, all fallbacks included. */
 const ASK_DEADLINE_MS = 45_000;
 const MAX_ANSWER_CHARS = 3900;
@@ -67,12 +65,6 @@ Question: ${input.question}`;
   return { system, context, prompt };
 }
 
-/** What a thread shows under its comments. */
-export function aiState(t: { aiStatus: string | null; aiRequestedAt: string | null }, now: number): "thinking" | "failed" | null {
-  if (t.aiStatus === "failed") return "failed";
-  if (t.aiStatus !== "pending") return null;
-  return t.aiRequestedAt && now - Date.parse(t.aiRequestedAt) < PENDING_MS ? "thinking" : "failed";
-}
 
 /* ------------------------------------------------------------------ */
 /* Answering                                                            */
@@ -225,9 +217,9 @@ export async function linkAsk(askId: number, threadId: string) {
 
 /**
  * Start (or restart) an answer: only when none is pending, or the pending one
- * is stale. Returns the new claim time, or null when an answer is underway.
+ * is stale; `retryOnly` also requires a failed or stuck one. Returns the new claim time, or null when an answer is underway.
  */
-export async function claimThread(threadId: string): Promise<string | null> {
+export async function claimThread(threadId: string, retryOnly = false): Promise<string | null> {
   const { db, must } = await import("@/lib/supabase");
   const now = new Date();
   const stale = new Date(now.getTime() - PENDING_MS).toISOString();
@@ -236,7 +228,8 @@ export async function claimThread(threadId: string): Promise<string | null> {
       .from("dub_comment_threads")
       .update({ ai_status: "pending", ai_requested_at: now.toISOString() })
       .eq("id", threadId)
-      .or(`ai_status.is.null,ai_status.eq.failed,ai_requested_at.lt.${stale}`)
+      // A retry needs a failed (or stuck) answer; a new question also works on an answered thread.
+      .or(`${retryOnly ? "" : "ai_status.is.null,"}ai_status.eq.failed,and(ai_status.eq.pending,ai_requested_at.lt.${stale})`)
       .select("id"),
   ) as { id: string }[];
   return rows.length ? now.toISOString() : null;

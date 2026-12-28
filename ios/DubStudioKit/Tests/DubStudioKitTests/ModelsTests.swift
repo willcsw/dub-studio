@@ -61,6 +61,18 @@ import Testing
         #expect(t.unread)
     }
 
+    @Test func askAiThreadsStillDecode() throws {
+        let t = try json(ThreadDTO.self, """
+        {"id":"t","side":"target","anchor":null,"quote":"q","originalQuote":"q","anchorLost":false,"status":"open",
+         "resolvedBy":null,"resolvedAt":null,"createdBy":"m","createdAt":"c","updatedAt":"u","unread":false,
+         "aiStatus":"pending","aiRequestedAt":"2026-12-29T00:00:00Z",
+         "comments":[{"id":"c1","authorId":"ai","authorName":"PodBridge AI","body":"**Hi**","mentions":[],
+                      "createdAt":"c","editedAt":null,"isAi":true,"aiModel":"deepseek-flash"}]}
+        """)
+        #expect(t.comments[0].authorName == "PodBridge AI")
+        #expect(t.comments[0].authorId == "ai")
+    }
+
     @Test func meMemberAndConfigDecode() throws {
         let me = try json(Me.self, #"{"memberId":null,"email":null,"name":"Old","role":"member"}"#)
         #expect(me.memberId == nil && me.role == "member")

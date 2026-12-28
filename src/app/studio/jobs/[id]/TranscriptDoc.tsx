@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { languages, type LanguageCode } from "@/config/languages";
 import { btn, formatTime } from "@/components/ui";
 import type { Anchor } from "@/lib/anchors";
+import { MAX_QUESTION_CHARS, MAX_QUOTE_CHARS } from "@/lib/ask-ai-shared";
 import type { CommentDTO, ThreadDTO } from "@/lib/comments";
 import { pieces, rangesBySegment, type Range } from "@/lib/highlights";
 import { layoutThreads } from "@/lib/margin";
@@ -89,7 +90,7 @@ export function TranscriptDoc(props: {
   const [saving, setSaving] = useState(false);
   const [playing, setPlaying] = useState<number | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(props.focusThreadId);
-  const [draft, setDraft] = useState<{ side: Side; anchor: Anchor; quote: string } | null>(null);
+  const [draft, setDraft] = useState<{ side: Side; anchor: Anchor; quote: string; kind: "comment" | "ai" } | null>(null);
   const [sel, setSel] = useState<(SelectionDraft & { top: number; left: number }) | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [toast, setToast] = useState("");
@@ -148,9 +149,10 @@ export function TranscriptDoc(props: {
     }
   }
 
-  function startDraft(s: SelectionDraft) {
-    if (!canComment) return flash("Sign in with your email to comment.");
-    setDraft({ side: s.side, anchor: s.anchor, quote: s.quote });
+  function startDraft(s: SelectionDraft, kind: "comment" | "ai" = "comment") {
+    if (!canComment) return flash(kind === "ai" ? "Sign in with your email to ask AI." : "Sign in with your email to comment.");
+    if (kind === "ai" && s.quote.length > MAX_QUOTE_CHARS) return flash(`Select up to ${MAX_QUOTE_CHARS} characters to ask about.`);
+    setDraft({ side: s.side, anchor: s.anchor, quote: s.quote, kind });
     setSel(null);
     setFocusedId(DRAFT);
     window.getSelection()?.removeAllRanges();
@@ -158,9 +160,13 @@ export function TranscriptDoc(props: {
 
   async function submitDraft(body: string) {
     if (!draft) return false;
-    const r = await send(`/api/jobs/${jobId}/comments`, "POST", { ...draft, body });
+    const { kind, ...where } = draft;
+    const r =
+      kind === "ai"
+        ? await send(`/api/jobs/${jobId}/ask`, "POST", { ...where, question: body })
+        : await send(`/api/jobs/${jobId}/comments`, "POST", { ...where, body });
     if (!r.ok) {
-      flash(r.body.error ?? "Could not save the comment.");
+      flash(r.body.error ?? (kind === "ai" ? "Could not ask AI." : "Could not save the comment."));
       if (r.body.error?.includes("select again")) setDraft(null);
       return false;
     }
@@ -170,7 +176,29 @@ export function TranscriptDoc(props: {
     return true;
   }
 
+  // One draft box for both Comment and Ask AI; the key resets it when switching.
+  const draftComposer = () =>
+    draft && (
+      <Composer
+        key={draft.kind}
+        members={members}
+        initial={draft.kind === "ai" ? "Explain this and check the translation" : undefined}
+        placeholder={draft.kind === "ai" ? "Ask about this text…" : "Comment or add others with @"}
+        submitLabel={draft.kind === "ai" ? "Ask AI" : "Comment"}
+        maxLength={draft.kind === "ai" ? MAX_QUESTION_CHARS : undefined}
+        autoFocus
+        onSubmit={submitDraft}
+        onCancel={() => (setDraft(null), setFocusedId(null))}
+      />
+    );
+
   const actions: ThreadActions = {
+    async askAi(threadId, question) {
+      const r = await send(`/api/comments/threads/${threadId}/ask`, "POST", question ? { question } : { retry: true });
+      if (!r.ok) flash(r.body.error ?? "Could not ask AI.");
+      await refresh();
+      return r.ok;
+    },
     async reply(threadId, body) {
       const r = await send(`/api/comments/threads/${threadId}/replies`, "POST", { body });
       if (!r.ok) flash(r.body.error ?? "Could not reply.");
@@ -215,7 +243,7 @@ export function TranscriptDoc(props: {
     setSel({
       ...s,
       top: s.rect.bottom - box.top + 6,
-      left: Math.min(Math.max(s.rect.left - box.left, 0), box.width - 140),
+      left: Math.min(Math.max(s.rect.left - box.left, 0), box.width - 260),
     });
   }
 
@@ -461,20 +489,28 @@ export function TranscriptDoc(props: {
             })}
           </ol>
 
-          {/* Floating "Comment" button for the current selection */}
+          {/* Floating "Comment" and "Ask AI" buttons for the current selection */}
           {sel && (
-            <button
-              style={{ top: sel.top, left: sel.left }}
-              className="absolute z-20 rounded-full bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white shadow-lg hover:bg-indigo-700"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.stopPropagation();
-                // Re-read: on phones, dragging the selection handles fires no mouseup/touchend.
-                startDraft((wrapRef.current && readSelection(wrapRef.current)) || sel);
-              }}
-            >
-              💬 Comment
-            </button>
+            <div style={{ top: sel.top, left: sel.left }} className="absolute z-20 flex gap-2">
+              {(["comment", "ai"] as const).map((kind) => (
+                <button
+                  key={kind}
+                  className={
+                    kind === "comment"
+                      ? "rounded-full bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white shadow-lg hover:bg-indigo-700"
+                      : "rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-indigo-700 shadow-lg ring-1 ring-indigo-300 hover:bg-indigo-50"
+                  }
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    // Re-read: on phones, dragging the selection handles fires no mouseup/touchend.
+                    startDraft((wrapRef.current && readSelection(wrapRef.current)) || sel, kind);
+                  }}
+                >
+                  {kind === "comment" ? "💬 Comment" : "✨ Ask AI"}
+                </button>
+              ))}
+            </div>
           )}
 
           {/* Margin (wide screens) */}
@@ -484,7 +520,7 @@ export function TranscriptDoc(props: {
                 <div data-card-for={DRAFT} className="absolute right-4 left-0 z-10" style={{ visibility: "hidden" }}>
                   <div className="rounded-xl bg-white p-3 shadow-lg ring-2 ring-indigo-400">
                     <p className="mb-2 text-sm font-semibold">{me?.name}</p>
-                    <Composer members={members} placeholder="Comment or add others with @" submitLabel="Comment" autoFocus onSubmit={submitDraft} onCancel={() => (setDraft(null), setFocusedId(null))} />
+                    {draftComposer()}
                   </div>
                 </div>
               )}
@@ -507,7 +543,7 @@ export function TranscriptDoc(props: {
           {focusedId === DRAFT && draft ? (
             <div className="rounded-xl bg-white p-3 ring-1 ring-slate-200">
               <p className="mb-2 line-clamp-2 border-l-2 border-yellow-400 pl-2 text-xs text-slate-500">{draft.quote}</p>
-              <Composer members={members} placeholder="Comment or add others with @" submitLabel="Comment" autoFocus onSubmit={submitDraft} onCancel={() => (setDraft(null), setFocusedId(null))} />
+              {draftComposer()}
             </div>
           ) : (
             focused && <ThreadCard key={focused.id} thread={focused} me={me} members={members} focused onFocus={() => {}} actions={actions} showQuote />

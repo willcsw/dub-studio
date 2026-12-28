@@ -1,8 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { parseAiMarkdown } from "@/lib/ai-markdown";
+import { aiState } from "@/lib/ask-ai-shared";
 import type { CommentDTO, ThreadDTO } from "@/lib/comments";
 import { splitBody } from "@/lib/mentions";
+import { modelLabel } from "@/lib/models";
 import { Composer } from "./Composer";
 import { ago } from "./time";
 import type { Me, MemberLite } from "./useComments";
@@ -22,12 +25,30 @@ function Body({ body, names }: { body: string; names: Map<string, string> }) {
   );
 }
 
+/** An AI answer: paragraphs, bullets and bold, rendered as text (never HTML). */
+function AiBody({ body }: { body: string }) {
+  const blocks = parseAiMarkdown(body);
+  const parts = (b: (typeof blocks)[number]) => b.parts.map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>));
+  const out: React.ReactNode[] = [];
+  for (let i = 0; i < blocks.length; i++) {
+    if (blocks[i].type === "li") {
+      const items = [];
+      for (; i < blocks.length && blocks[i].type === "li"; i++) items.push(<li key={i}>{parts(blocks[i])}</li>);
+      i--;
+      out.push(<ul key={`u${i}`} className="list-disc space-y-0.5 pl-5">{items}</ul>);
+    } else out.push(<p key={i} className="whitespace-pre-wrap">{parts(blocks[i])}</p>);
+  }
+  return <div className="space-y-1.5 text-sm text-slate-800">{out}</div>;
+}
+
 export type ThreadActions = {
   reply(threadId: string, body: string): Promise<boolean>;
   setStatus(threadId: string, status: "open" | "resolved"): Promise<void>;
   edit(commentId: string, body: string): Promise<boolean>;
   remove(comment: CommentDTO, isFirst: boolean): Promise<void>;
   copyLink(threadId: string): void;
+  /** Ask AI in this thread: a follow-up question, or (no question) retry the last one. */
+  askAi(threadId: string, question?: string): Promise<boolean>;
 };
 
 /** One discussion: the quoted text, its comments, and reply / resolve. */
@@ -45,6 +66,15 @@ export function ThreadCard(props: {
   const [menu, setMenu] = useState(false);
   const canComment = !!me?.memberId;
   const names = new Map(props.members.map((m) => [m.id, m.name]));
+  // A clock that ticks only while an answer is pending, so "thinking" turns into "failed" after 120 s.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (t.aiStatus !== "pending") return;
+    const timer = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, [t.aiStatus, t.aiRequestedAt]);
+  const ai = aiState(t, Math.max(now, t.aiRequestedAt ? Date.parse(t.aiRequestedAt) : 0));
+  const hasAi = t.comments.some((c) => c.isAi) || t.aiStatus !== null;
 
   return (
     <div
@@ -94,13 +124,17 @@ export function ThreadCard(props: {
 
       <ol className="space-y-3">
         {t.comments.map((c, i) => {
-          const mine = me?.memberId === c.authorId;
-          const canDelete = mine || me?.role === "admin";
+          const mine = !c.isAi && me?.memberId === c.authorId;
+          // Whoever asked may delete the AI's answers.
+          const canDelete = mine || me?.role === "admin" || (c.isAi && me?.memberId === t.createdBy);
           return (
             <li key={c.id} className="group/c">
               <div className="flex items-baseline justify-between gap-2">
                 <p className="text-sm">
                   <span className="font-semibold">{c.authorName}</span>{" "}
+                  {c.isAi && (
+                    <span title={c.aiModel ? `Answered by ${modelLabel(c.aiModel)}` : undefined} className="mr-1 rounded bg-indigo-50 px-1 text-xs font-semibold text-indigo-700">AI</span>
+                  )}
                   <span className="text-xs text-slate-500">
                     {ago(c.createdAt)}
                     {c.editedAt ? " (edited)" : ""}
@@ -131,6 +165,8 @@ export function ThreadCard(props: {
                     return ok;
                   }}
                 />
+              ) : c.isAi ? (
+                <AiBody body={c.body} />
               ) : (
                 <Body body={c.body} names={names} />
               )}
@@ -139,11 +175,27 @@ export function ThreadCard(props: {
         })}
       </ol>
 
+      {ai === "thinking" && <p className="mt-2 animate-pulse text-sm text-indigo-700">PodBridge AI is thinking…</p>}
+      {ai === "failed" && (
+        <p className="mt-2 text-sm text-red-700">
+          PodBridge AI couldn&apos;t answer.{" "}
+          {canComment && (
+            <button className="font-semibold underline" onClick={(e) => (e.stopPropagation(), void actions.askAi(t.id))}>Try again</button>
+          )}
+        </p>
+      )}
+
       {t.status === "resolved" && t.resolvedAt && <p className="mt-2 text-xs text-green-700">Resolved {ago(t.resolvedAt)}</p>}
 
       {focused && canComment && t.status === "open" && (
         <div className="mt-3">
-          <Composer members={props.members} placeholder="Reply or add others with @" submitLabel="Reply" onSubmit={(b) => actions.reply(t.id, b)} />
+          <Composer
+            members={props.members}
+            placeholder={hasAi ? "Reply, or ask AI a follow-up" : "Reply or add others with @"}
+            submitLabel="Reply"
+            secondary={hasAi && ai !== "thinking" ? { label: "Ask AI", onSubmit: (b) => actions.askAi(t.id, b) } : undefined}
+            onSubmit={(b) => actions.reply(t.id, b)}
+          />
         </div>
       )}
     </div>
