@@ -44,7 +44,7 @@ public final class NewJobModel: Identifiable {
     public var sourceLang = ""
     public var targetLang = ""
     public private(set) var maxUploadMb: Double = 50
-    public private(set) var maxDurationMin: Double = 30
+    public private(set) var maxDurationMin: Double = 60
 
     public private(set) var file: PickedFile?
     public var link = "" {

@@ -9,7 +9,7 @@ import type { Job } from "@/lib/pipeline/types";
 import type { ResolvedLink } from "@/lib/podcast";
 
 const MAX_UPLOAD_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB ?? 50);
-const MAX_DURATION_MIN = Number(process.env.NEXT_PUBLIC_MAX_DURATION_MIN ?? 30);
+const MAX_DURATION_MIN = Number(process.env.NEXT_PUBLIC_MAX_DURATION_MIN ?? 60);
 
 type JobSummary = Pick<Job, "id" | "created_at" | "created_by" | "title" | "source_lang" | "target_lang" | "status" | "duration_s">;
 

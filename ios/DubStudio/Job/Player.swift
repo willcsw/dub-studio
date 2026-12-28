@@ -225,6 +225,13 @@ final class Player {
         do {
             let signed = try await api.audioURL(jobId: jobId, source: audioSource(forMode), download: false)
             guard !Task.isCancelled, mode == forMode else { return }
+            // Apple's player can't read WebM (older YouTube originals); say so instead of retrying.
+            if signed.url.pathExtension.lowercased() == "webm" {
+                isLoading = false
+                isPlaying = false
+                errorMessage = String(localized: "This original can't play on iPhone. Switch to Dubbed, or listen on the website.")
+                return
+            }
             replaceItem(url: signed.url, at: seconds, autoplay: autoplay)
             scheduleRefresh(expiresAt: signed.expiresAt)
         } catch is CancellationError {

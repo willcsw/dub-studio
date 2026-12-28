@@ -30,7 +30,7 @@ export const config = {
   /** Automatic retries for temporary errors (rate limits, timeouts) per step. */
   maxAutoAttempts: 3,
   /** Longest upload accepted, in minutes of audio. */
-  maxDurationMin: Number(process.env.NEXT_PUBLIC_MAX_DURATION_MIN ?? 30),
+  maxDurationMin: Number(process.env.NEXT_PUBLIC_MAX_DURATION_MIN ?? 60),
   storageBucket: "dub",
   /** Output audio: 24 kHz mono 16-bit PCM, written as WAV. */
   sampleRate: 24000,
