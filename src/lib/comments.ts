@@ -19,7 +19,13 @@ export type CommentDTO = {
   mentions: string[];
   createdAt: string;
   editedAt: string | null;
+  isAi: boolean;
+  /** The model that wrote an AI comment. */
+  aiModel: string | null;
 };
+
+export const AI_AUTHOR_ID = "ai";
+export const AI_AUTHOR_NAME = "PodBridge AI";
 
 export type ThreadDTO = {
   id: string;
@@ -36,6 +42,9 @@ export type ThreadDTO = {
   updatedAt: string;
   comments: CommentDTO[];
   unread: boolean;
+  /** Ask AI: an answer is being written, or couldn't be. */
+  aiStatus: "pending" | "failed" | null;
+  aiRequestedAt: string | null;
 };
 
 type ThreadRow = {
@@ -55,12 +64,16 @@ type ThreadRow = {
   created_by: string;
   created_at: string;
   updated_at: string;
+  ai_status: "pending" | "failed" | null;
+  ai_requested_at: string | null;
 };
 
-type CommentRow = {
+export type CommentRow = {
   id: string;
   thread_id: string;
-  author_id: string;
+  author_id: string | null;
+  is_ai: boolean;
+  ai_model: string | null;
   body: string;
   mentions: string[];
   created_at: string;
@@ -102,6 +115,27 @@ async function threadRow(threadId: string) {
 /* Reading                                                              */
 /* ------------------------------------------------------------------ */
 
+export function toCommentDTO(c: CommentRow, names: Map<string, string>): CommentDTO {
+  return {
+    id: c.id,
+    authorId: c.is_ai ? AI_AUTHOR_ID : (c.author_id ?? ""),
+    authorName: c.is_ai ? AI_AUTHOR_NAME : (c.author_id && names.get(c.author_id)) || "Former member",
+    body: c.body,
+    mentions: c.mentions,
+    createdAt: c.created_at,
+    editedAt: c.edited_at,
+    isAi: c.is_ai,
+    aiModel: c.ai_model,
+  };
+}
+
+/** New comments since the member last read the thread. AI answers only count for whoever asked. */
+export function isUnread(cs: CommentRow[], memberId: string, createdBy: string, seen: string | undefined): boolean {
+  return cs.some(
+    (c) => (c.is_ai ? createdBy === memberId : c.author_id !== memberId) && (!seen || c.created_at > seen),
+  );
+}
+
 export async function listThreads(jobId: string, memberId: string | null): Promise<ThreadDTO[]> {
   const threads = await fetchAllPages(async (from, to) =>
     must(await db().from("dub_comment_threads").select("*").eq("job_id", jobId).order("created_at").order("id").range(from, to)) as ThreadRow[],
@@ -140,7 +174,7 @@ export async function listThreads(jobId: string, memberId: string | null): Promi
   return threads.map((t) => {
     const cs = byThread.get(t.id) ?? [];
     const seen = readAt.get(t.id);
-    const unread = !!memberId && cs.some((c) => c.author_id !== memberId && (!seen || c.created_at > seen));
+    const unread = !!memberId && isUnread(cs, memberId, t.created_by, seen);
     return {
       id: t.id,
       side: t.side,
@@ -158,15 +192,9 @@ export async function listThreads(jobId: string, memberId: string | null): Promi
       createdAt: t.created_at,
       updatedAt: t.updated_at,
       unread,
-      comments: cs.map((c) => ({
-        id: c.id,
-        authorId: c.author_id,
-        authorName: names.get(c.author_id) ?? "Former member",
-        body: c.body,
-        mentions: c.mentions,
-        createdAt: c.created_at,
-        editedAt: c.edited_at,
-      })),
+      comments: cs.map((c) => toCommentDTO(c, names)),
+      aiStatus: t.ai_status,
+      aiRequestedAt: t.ai_requested_at,
     };
   });
 }
@@ -175,10 +203,14 @@ export async function listThreads(jobId: string, memberId: string | null): Promi
 /* Writing                                                              */
 /* ------------------------------------------------------------------ */
 
+/** `notify: false` skips emails unless the comment @mentions someone; `extra` adds thread columns. */
+export type WriteOpts = { notify?: boolean; extra?: Record<string, unknown> };
+
 export async function createThread(
   jobId: string,
   actor: Session & { memberId: string },
   input: { side: Side; anchor: Anchor; quote: string; body: string },
+  opts: WriteOpts = {},
 ): Promise<{ id: string } | "stale"> {
   const { texts, order } = await columnTexts(jobId, input.side);
   const anchor = verifyAnchor(texts, order, input.anchor, input.quote);
@@ -198,6 +230,7 @@ export async function createThread(
         quote,
         original_quote: quote,
         created_by: actor.memberId,
+        ...opts.extra,
       })
       .select("id")
       .single(),
@@ -211,11 +244,13 @@ export async function createThread(
       .single(),
   ) as { id: string };
   await markRead(thread.id, actor.memberId);
-  await enqueueNotify({ kind: "thread", jobId, threadId: thread.id, actorId: actor.memberId, mentions, commentId: comment.id });
+  if (opts.notify !== false || mentions.length) {
+    await enqueueNotify({ kind: opts.notify === false ? "mention" : "thread", jobId, threadId: thread.id, actorId: actor.memberId, mentions, commentId: comment.id });
+  }
   return thread;
 }
 
-export async function addReply(threadId: string, actor: Session & { memberId: string }, body: string) {
+export async function addReply(threadId: string, actor: Session & { memberId: string }, body: string, opts: WriteOpts = {}) {
   const t = await threadRow(threadId);
   if (!t) return null;
   const mentions = await validMentions(body);
@@ -224,7 +259,9 @@ export async function addReply(threadId: string, actor: Session & { memberId: st
   ) as { id: string };
   must(await db().from("dub_comment_threads").update({ updated_at: now() }).eq("id", threadId));
   await markRead(threadId, actor.memberId);
-  await enqueueNotify({ kind: "reply", jobId: t.job_id, threadId, actorId: actor.memberId, mentions, commentId: comment.id });
+  if (opts.notify !== false || mentions.length) {
+    await enqueueNotify({ kind: opts.notify === false ? "mention" : "reply", jobId: t.job_id, threadId, actorId: actor.memberId, mentions, commentId: comment.id });
+  }
   return comment;
 }
 
@@ -249,7 +286,9 @@ export async function editComment(commentId: string, actor: Session & { memberId
 export async function deleteComment(commentId: string, actor: Session & { memberId: string }): Promise<Permission> {
   const c = must(await db().from("dub_comments").select("*").eq("id", commentId).maybeSingle()) as CommentRow | null;
   if (!c) return "not_found";
-  if (c.author_id !== actor.memberId && actor.role !== "admin") return "forbidden";
+  // AI answers: whoever started the thread (or an admin) may delete them.
+  const owner = c.is_ai ? (await threadRow(c.thread_id))?.created_by : c.author_id;
+  if (owner !== actor.memberId && actor.role !== "admin") return "forbidden";
   const first = must(
     await db().from("dub_comments").select("id").eq("thread_id", c.thread_id).order("created_at").limit(1).single(),
   ) as { id: string };
