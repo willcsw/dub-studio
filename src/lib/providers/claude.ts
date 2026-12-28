@@ -20,9 +20,14 @@ export async function claudeJson<T>(opts: {
   context: string;
   prompt: string;
   schema: JsonSchema;
-  effort: string;
+  /** Omit for models without effort control (e.g. Haiku). */
+  effort?: string;
   signal?: AbortSignal;
+  /** Defaults to config.claudeModel. */
+  model?: string;
+  maxTokens?: number;
 }): Promise<ModelAnswer<T>> {
+  const model = opts.model ?? config.claudeModel;
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new PipelineError("ANTHROPIC_API_KEY is not set");
 
@@ -38,11 +43,11 @@ export async function claudeJson<T>(opts: {
         "anthropic-beta": "server-side-fallback-2026-07-01",
       },
       body: JSON.stringify({
-        model: config.claudeModel,
-        max_tokens: 16000,
+        model,
+        max_tokens: opts.maxTokens ?? 16000,
         fallbacks: "default",
         output_config: {
-          effort: opts.effort,
+          ...(opts.effort ? { effort: opts.effort } : {}),
           format: { type: "json_schema", schema: opts.schema },
         },
         system: [
@@ -84,7 +89,7 @@ export async function claudeJson<T>(opts: {
   if (!text) throw new PipelineError("Claude returned no text.", true);
   try {
     // With server-side fallback the reply may come from another Claude model.
-    return { value: JSON.parse(text) as T, model: msg.model ?? config.claudeModel };
+    return { value: JSON.parse(text) as T, model: msg.model ?? model };
   } catch {
     throw new PipelineError("Claude returned invalid JSON.", true);
   }

@@ -42,6 +42,9 @@ export async function deepseekJson<T>(opts: {
   prompt: string;
   schema: JsonSchema;
   endpoint?: ChatEndpoint;
+  /** Lower than the endpoint's cap for short answers. */
+  maxTokens?: number;
+  signal?: AbortSignal;
 }): Promise<ModelAnswer<T>> {
   const ep = opts.endpoint ?? DEEPSEEK();
   const name = ep.label;
@@ -58,11 +61,11 @@ ${JSON.stringify(opts.schema)}`;
     res = await fetch(ep.url, {
       method: "POST",
       // Under the time an /advance call has left after starting a batch.
-      signal: AbortSignal.timeout(170_000),
+      signal: opts.signal ? AbortSignal.any([AbortSignal.timeout(170_000), opts.signal]) : AbortSignal.timeout(170_000),
       headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model: opts.model,
-        max_tokens: ep.maxTokens,
+        max_tokens: Math.min(opts.maxTokens ?? ep.maxTokens, ep.maxTokens),
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: system },

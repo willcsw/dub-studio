@@ -36,3 +36,31 @@ export async function llmJson<T>(opts: {
   if (!links.length) throw new Error("No language model is set up: add TOKENDOCK_API_KEY, DEEPSEEK_API_KEY or ANTHROPIC_API_KEY.");
   return run(links);
 }
+
+/** Ask AI's own chain, so its failures never hold the translation pipeline's links. */
+const runAsk = createChain();
+
+/**
+ * Ask AI: short answers from the cheapest models. Skips Kimi and Opus; the
+ * Anthropic fallback is Haiku without extended thinking.
+ */
+export async function llmAsk<T>(opts: {
+  system: string;
+  context: string;
+  prompt: string;
+  schema: JsonSchema;
+  signal?: AbortSignal;
+}): Promise<ModelAnswer<T>> {
+  if (isTestMode()) return fakeLlmJson<T>(opts);
+  const maxTokens = 1500;
+  const calls: Partial<Record<LinkName, () => Promise<ModelAnswer<T>>>> = {
+    "tokendock-deepseek": () => deepseekJson<T>({ ...opts, model: config.deepseekTranslateModel, endpoint: TOKENDOCK(), maxTokens }),
+    deepseek: () => deepseekJson<T>({ ...opts, model: config.deepseekTranslateModel, maxTokens }),
+    anthropic: () => claudeJson<T>({ ...opts, model: ASK_CLAUDE_MODEL, maxTokens }),
+  };
+  const links: Link<T>[] = llmOrder().flatMap((name) => (calls[name] ? [{ name, call: calls[name] }] : []));
+  if (!links.length) throw new Error("No language model is set up for Ask AI.");
+  return runAsk(links);
+}
+
+export const ASK_CLAUDE_MODEL = "claude-haiku-4-5-20251001";

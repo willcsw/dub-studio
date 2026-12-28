@@ -60,6 +60,8 @@ export async function fakeLlmJson<T>(opts: { prompt: string; schema: JsonSchema 
   if (required.includes("translations")) {
     const list = (JSON.parse(opts.prompt) as { lines_to_translate: { id: number; text: string }[] }).lines_to_translate;
     value = { translations: list.map((l) => ({ id: l.id, text: `[T] ${l.text}` })) };
+  } else if (required.includes("answer")) {
+    value = { answer: "**Test answer.**\n\n- It reads well." };
   } else if (required.includes("reviews")) {
     value = { reviews: ids(opts.prompt, "lines_to_review").map((id) => ({ id, verdict: "ok", text: "", note: "" })) };
   } else {
