@@ -13,7 +13,7 @@ final class LaunchTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestSignedOut", "YES", "-apiBase", base]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Dub Studio"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["PodBridge"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Sign in with your email"].exists)
     }
 }

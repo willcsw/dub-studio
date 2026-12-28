@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Support · Dub Studio",
+  title: "Support · PodBridge",
 };
 
 export default function SupportPage() {
@@ -10,14 +10,14 @@ export default function SupportPage() {
       <div className="mx-auto max-w-2xl space-y-8 rounded-2xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
         <div>
           <h1 className="text-2xl font-semibold">Support</h1>
-          <p className="mt-1 text-sm text-slate-600">Get help with Dub Studio</p>
+          <p className="mt-1 text-sm text-slate-600">Get help with PodBridge</p>
         </div>
 
         <div className="space-y-6">
           <div>
             <h2 className="text-lg font-semibold">Get in Touch</h2>
             <p className="mt-2 text-slate-700">
-              If you have questions, feedback, or need assistance with Dub Studio, please reach out to us at:
+              If you have questions, feedback, or need assistance with PodBridge, please reach out to us at:
             </p>
             <p className="mt-4">
               <a href="mailto:hello@tokendockhq.com" className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
@@ -34,10 +34,10 @@ export default function SupportPage() {
           <div>
             <h2 className="text-lg font-semibold">Delete Your Account</h2>
             <p className="mt-2 text-slate-700">
-              You can delete your account directly in the Dub Studio app:
+              You can delete your account directly in the PodBridge app:
             </p>
             <ol className="mt-3 list-inside list-decimal space-y-2 text-slate-700">
-              <li>Open the Dub Studio app</li>
+              <li>Open the PodBridge app</li>
               <li>Go to Settings</li>
               <li>Select &quot;Delete account&quot;</li>
             </ol>

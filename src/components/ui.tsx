@@ -76,7 +76,7 @@ export function Header() {
     <header className="border-b border-slate-200 bg-white">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
         <a href="/studio" className="font-semibold tracking-tight">
-          Dub Studio
+          PodBridge
         </a>
         <div className="flex items-center gap-4 text-sm text-slate-600">
           {me?.role === "admin" && (

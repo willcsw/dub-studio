@@ -22,7 +22,7 @@ export type ResolvedLink = { show: string | null; episodes: Episode[] };
 
 const MAX_FEED_BYTES = 15 * 1024 * 1024;
 const MAX_EPISODES = 100;
-const UA = "DubStudio/1.0 (+podcast import)";
+const UA = "PodBridge/1.0 (+podcast import)";
 
 /** Reject non-http(s) URLs and obvious private/local hosts. */
 export function checkUrl(raw: string): URL {

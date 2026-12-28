@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Privacy · Dub Studio",
+  title: "Privacy · PodBridge",
 };
 
 export default function PrivacyPage() {
@@ -17,7 +17,7 @@ export default function PrivacyPage() {
           <div>
             <h2 className="text-lg font-semibold">Data We Collect</h2>
             <p className="mt-2 text-slate-700">
-              When you use Dub Studio, we collect the following information:
+              When you use PodBridge, we collect the following information:
             </p>
             <ul className="mt-2 list-inside list-disc space-y-1 text-slate-700">
               <li>Email address</li>
@@ -31,7 +31,7 @@ export default function PrivacyPage() {
           <div>
             <h2 className="text-lg font-semibold">Purpose</h2>
             <p className="mt-2 text-slate-700">
-              We collect this data solely to provide the Dub Studio service to you, including transcription, translation, and re-voicing of audio content.
+              We collect this data solely to provide the PodBridge service to you, including transcription, translation, and re-voicing of audio content.
             </p>
           </div>
 
@@ -55,7 +55,7 @@ export default function PrivacyPage() {
           <div>
             <h2 className="text-lg font-semibold">Tracking and Advertising</h2>
             <p className="mt-2 text-slate-700">
-              Dub Studio does not use tracking cookies or analytics. We do not display ads or sell your data to advertisers.
+              PodBridge does not use tracking cookies or analytics. We do not display ads or sell your data to advertisers.
             </p>
           </div>
 

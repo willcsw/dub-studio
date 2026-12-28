@@ -26,7 +26,7 @@ targets:
       - package: DubStudioKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.willcsw.dubstudio
+        PRODUCT_BUNDLE_IDENTIFIER: com.willcsw.podbridge
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
       configs:
@@ -36,7 +36,7 @@ targets:
     info:
       path: DubStudio/Info.plist
       properties:
-        CFBundleDisplayName: Dub Studio
+        CFBundleDisplayName: PodBridge
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -51,7 +51,7 @@ targets:
       - target: DubStudio
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.willcsw.dubstudio.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.willcsw.podbridge.uitests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: DubStudio
 schemes:

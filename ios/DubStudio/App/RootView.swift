@@ -51,7 +51,7 @@ struct RootView: View {
 private struct UpdateRequiredView: View {
     var body: some View {
         ContentUnavailableView {
-            Label("Please update Dub Studio", systemImage: "arrow.down.app")
+            Label("Please update PodBridge", systemImage: "arrow.down.app")
         } description: {
             Text("This version is no longer supported. Update from the App Store to keep going.")
         }
@@ -65,7 +65,7 @@ private struct RetryView: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("Can't reach Dub Studio", systemImage: "wifi.slash")
+            Label("Can't reach PodBridge", systemImage: "wifi.slash")
         } description: {
             Text("You're still signed in. Check your connection and try again.")
         } actions: {

@@ -69,7 +69,7 @@ export default function MembersPage() {
         <form onSubmit={invite} className="space-y-3 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
           <h2 className="font-semibold">Invite someone</h2>
           <p className="text-sm text-slate-600">
-            They sign in at the login page with this email. Dub Studio doesn&apos;t send an invite email, so tell them yourself.
+            They sign in at the login page with this email. PodBridge doesn&apos;t send an invite email, so tell them yourself.
           </p>
           <div className="grid gap-3 sm:grid-cols-[1fr_1.4fr_auto]">
             <input name="name" required maxLength={60} placeholder="Name" className={input} />

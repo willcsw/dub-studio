@@ -20,7 +20,7 @@ struct SignInView: View {
                     .foregroundStyle(.tint)
                     .accessibilityHidden(true)
                 VStack(spacing: 6) {
-                    Text("Dub Studio").font(.largeTitle.bold())
+                    Text("PodBridge").font(.largeTitle.bold())
                     Text("Sign in with your email").foregroundStyle(.secondary)
                 }
 

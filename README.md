@@ -1,4 +1,4 @@
-# Dub Studio
+# PodBridge
 
 Upload a Russian or Chinese audio/video file, or paste a podcast link, and get
 it dubbed into the other language:

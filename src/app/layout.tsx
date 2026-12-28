@@ -6,7 +6,7 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin", "cyr
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Dub Studio",
+  title: "PodBridge",
   description: "Transcribe, translate, review and re-voice audio between Russian and Chinese.",
   robots: { index: false, follow: false },
 };

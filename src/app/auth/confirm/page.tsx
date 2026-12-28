@@ -40,7 +40,7 @@ export default function ConfirmPage() {
   return (
     <main className="grid min-h-screen place-items-center px-4">
       <div className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-8 text-center shadow-sm ring-1 ring-slate-200">
-        <h1 className="text-xl font-semibold">Sign in to Dub Studio</h1>
+        <h1 className="text-xl font-semibold">Sign in to PodBridge</h1>
         <button type="button" onClick={signIn} disabled={busy} className={`${btn.primary} w-full`}>
           {busy ? "Signing in…" : "Sign in"}
         </button>

@@ -51,7 +51,7 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-            .confirmationDialog("Sign out of Dub Studio?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
+            .confirmationDialog("Sign out of PodBridge?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive) { Task { await model.signOut() } }
             }
             .sheet(item: $page) { page in

@@ -36,7 +36,7 @@ public struct KeychainTokenStore: TokenStore {
     /// Set to share the token with an app extension (e.g. the share extension).
     public let accessGroup: String?
 
-    public init(service: String = "com.dubstudio.session", account: String = "token", accessGroup: String? = nil) {
+    public init(service: String = "com.willcsw.podbridge.session", account: String = "token", accessGroup: String? = nil) {
         self.service = service
         self.account = account
         self.accessGroup = accessGroup

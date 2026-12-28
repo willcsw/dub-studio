@@ -285,7 +285,7 @@
       // Mirrors production: the sign-in email carries the 6-digit code ({{ .Token }}) so tests can read it from Mailpit.
       "template": {
         "magic_link": {
-          "subject": "Your Dub Studio sign-in code",
+          "subject": "Your PodBridge sign-in code",
           "content_path": "./supabase/templates/magic_link.html"
         }
       },

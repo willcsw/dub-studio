@@ -65,7 +65,7 @@ export default function LoginPage() {
     <main className="grid min-h-screen place-items-center px-4">
       {step === "email" && (
         <form onSubmit={sendCode} className={card}>
-          <h1 className="text-xl font-semibold">Dub Studio</h1>
+          <h1 className="text-xl font-semibold">PodBridge</h1>
           <p className="text-sm text-slate-600">Sign in with the email you were invited with. We&apos;ll email you a sign-in link and code.</p>
           <div>
             <label htmlFor="email" className="text-sm font-medium">Email</label>
@@ -106,7 +106,7 @@ export default function LoginPage() {
 
       {step === "passcode" && (
         <form onSubmit={passcode} className={card}>
-          <h1 className="text-xl font-semibold">Dub Studio</h1>
+          <h1 className="text-xl font-semibold">PodBridge</h1>
           <div>
             <label htmlFor="name" className="text-sm font-medium">Your name</label>
             <input id="name" name="name" required maxLength={60} autoComplete="name" className={`mt-1 ${input}`} />

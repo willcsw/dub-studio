@@ -10,7 +10,7 @@ import { isTestMode } from "@/lib/test-mode";
 export const NOTIFY_TOPIC = "dub-notify";
 export const DAILY_CAP = 60;
 const SITE = "https://dub-studio-zeta.vercel.app";
-const FROM = "Dub Studio <dub@mail.tokendockhq.com>";
+const FROM = "PodBridge <dub@mail.tokendockhq.com>";
 
 export type NotifyKind = "thread" | "reply" | "resolve" | "reopen" | "mention";
 export type NotifyEvent = {
@@ -86,7 +86,7 @@ export function emailFor(
 <blockquote style="margin:0 0 12px;padding:8px 12px;border-left:3px solid #facc15;background:#fefce8;color:#6b21a8">${escapeHtml(ctx.quote)}</blockquote>
 ${ctx.body ? `<p style="margin:0 0 20px;white-space:pre-wrap">${renderBody(ctx.body, ctx.names)}</p>` : ""}
 <p style="margin:0 0 24px"><a href="${link}" style="background:#4f46e5;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Open comment</a></p>
-<p style="color:#64748b;font-size:12px;margin:0">You get this because you're part of this discussion in Dub Studio.</p>
+<p style="color:#64748b;font-size:12px;margin:0">You get this because you're part of this discussion in PodBridge.</p>
 </div>`;
   const text = `${who} ${verb} on "${title}"\n\n"${ctx.quote}"\n\n${ctx.body ? plainBody(ctx.body, ctx.names) + "\n\n" : ""}Open comment: ${link}\n`;
   return { subject, html, text };

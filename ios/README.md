@@ -1,4 +1,4 @@
-# Dub Studio iOS
+# PodBridge iOS
 
 SwiftUI app (iOS 17+, Swift 6, strict concurrency) over the Next.js backend.
 

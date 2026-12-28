@@ -2,14 +2,14 @@ import Foundation
 import UIKit
 import DubStudioKit
 
-/// PUTs picked files from disk on the background session `com.willcsw.dubstudio.upload`.
+/// PUTs picked files from disk on the background session `com.willcsw.podbridge.upload`.
 ///
 /// Delegate-based on purpose: background sessions don't support async/await or completion
 /// handlers. Callbacks arrive on the main queue and are forwarded to `UploadCoordinator`,
 /// which keeps the pending records, starts the job and handles interrupted uploads.
 @MainActor
 final class Uploader: NSObject, UploadTransport {
-    static let identifier = "com.willcsw.dubstudio.upload"
+    static let identifier = "com.willcsw.podbridge.upload"
     static let shared = Uploader()
 
     weak var coordinator: UploadCoordinator?
