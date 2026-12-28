@@ -155,8 +155,9 @@ export default function JobPage() {
         {actionError && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{actionError}</p>}
 
         {/* Steps */}
-        <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-          <ol className="grid gap-4 md:grid-cols-5">
+        <details className="rounded-2xl bg-white px-5 py-4 shadow-sm ring-1 ring-slate-200">
+          <summary className="cursor-pointer font-semibold">Workflow</summary>
+          <ol className="mt-4 grid gap-4 md:grid-cols-5">
             {steps.map((s, i) => (
               <li key={s.step} className="flex gap-3 md:flex-col">
                 <div className="flex items-center gap-2">
@@ -191,7 +192,7 @@ export default function JobPage() {
               Continue
             </button>
           )}
-        </section>
+        </details>
 
         {glossary && (
           <details className="rounded-2xl bg-white px-5 py-4 shadow-sm ring-1 ring-slate-200">

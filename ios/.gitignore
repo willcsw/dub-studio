@@ -4,3 +4,4 @@ xcuserdata
 Local.xcconfig
 .build
 .swiftpm
+build
