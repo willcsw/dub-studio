@@ -1,5 +1,7 @@
 /** Pipeline settings. Models and voice can also be overridden with env vars. */
 
+import { languages, type LanguageCode } from "./languages";
+
 export const STEPS = ["transcribe", "translate", "review", "synthesize", "assemble"] as const;
 export type StepName = (typeof STEPS)[number];
 
@@ -19,10 +21,9 @@ export const config = {
   deepseekTranslateModel: process.env.DEEPSEEK_TRANSLATE_MODEL ?? "deepseek-flash",
   deepseekReviewModel: process.env.DEEPSEEK_REVIEW_MODEL ?? "deepseek-flash",
   sttModel: process.env.ELEVENLABS_STT_MODEL ?? "scribe_v2",
-  ttsModel: process.env.ELEVENLABS_TTS_MODEL ?? "eleven_multilingual_v2",
-  // "George", one of ElevenLabs' default voices. Replace with any voice ID
-  // from your ElevenLabs voice library.
-  defaultVoiceId: process.env.ELEVENLABS_VOICE_ID ?? "JBFqnCBsd6RMkjVDRZzb",
+  ttsModel: process.env.ELEVENLABS_TTS_MODEL ?? "eleven_v4",
+  /** Overrides every language's voice (see voiceId in languages.ts) when set. */
+  voiceOverride: process.env.ELEVENLABS_VOICE_ID || null,
   ttsConcurrency: Number(process.env.TTS_CONCURRENCY ?? 3),
   /** Lines sent to the model per request. */
   batchSize: 25,
@@ -40,3 +41,8 @@ export const config = {
 /** Time one /advance call may spend working (Vercel allows 300 s). */
 export const WORK_BUDGET_MS = 240_000;
 export const LEASE_MS = 290_000;
+
+/** The voice a job is dubbed in: the job's own choice, else the override, else the target language's voice. */
+export function voiceFor(job: { voice_id?: string | null; target_lang: string }): string {
+  return job.voice_id || config.voiceOverride || languages[job.target_lang as LanguageCode].voiceId;
+}

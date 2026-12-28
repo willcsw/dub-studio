@@ -6,6 +6,8 @@
  * translator how long each line may be so the dub fits the original timing.
  * script matches the language's writing system, used to check that a
  * transcript really is in the language the job says it is.
+ * voiceId is the ElevenLabs voice that speaks dubs into this language: a
+ * native speaker, so the dub has no foreign accent.
  */
 export const languages = {
   zh: {
@@ -15,6 +17,8 @@ export const languages = {
     sttCode: "zh",
     charsPerSecond: 4.5,
     script: /[㐀-鿿豈-﫿]/gu,
+    // "Xinghe Jiang", a standard-Mandarin male podcast voice from the ElevenLabs library.
+    voiceId: "lt7GBaCoAHWbT7JSZ5Xs",
   },
   ru: {
     label: "Russian",
@@ -23,6 +27,8 @@ export const languages = {
     sttCode: "ru",
     charsPerSecond: 14,
     script: /[Ѐ-ӿ]/gu,
+    // "George", one of ElevenLabs' default voices.
+    voiceId: "JBFqnCBsd6RMkjVDRZzb",
   },
 } as const;
 

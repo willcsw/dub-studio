@@ -5,7 +5,7 @@
  * off: it only picks up lines that don't have a result yet.
  */
 import { detectScript, languages } from "@/config/languages";
-import { config, type StepName } from "@/config/pipeline";
+import { config, voiceFor, type StepName } from "@/config/pipeline";
 import { PipelineError } from "@/lib/errors";
 import { remapSegment } from "@/lib/comments";
 import { llmJson } from "@/lib/providers/llm";
@@ -402,7 +402,7 @@ async function synthesizeOne(job: StepContext["job"], segs: SegmentRow[], s: Seg
   }
   const prev = segs.find((x) => x.idx === s.idx - 1)?.final_text ?? undefined;
   const next = segs.find((x) => x.idx === s.idx + 1)?.final_text ?? undefined;
-  const voiceId = job.voice_id || config.defaultVoiceId;
+  const voiceId = voiceFor(job);
   const slot = Math.max(0.3, sec(s.end_s) - sec(s.start_s));
 
   let speed = 1;
