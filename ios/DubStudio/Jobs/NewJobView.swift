@@ -23,8 +23,8 @@ struct NewJobView: View {
             Form {
                 Section {
                     Picker("Source", selection: $model.mode) {
-                        Text("File").tag(NewJobModel.Mode.file)
                         Text("Link").tag(NewJobModel.Mode.link)
+                        Text("File").tag(NewJobModel.Mode.file)
                     }
                     .pickerStyle(.segmented)
                     .listRowBackground(Color.clear)

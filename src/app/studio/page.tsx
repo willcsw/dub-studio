@@ -66,7 +66,7 @@ export default function StudioPage() {
   const [progress, setProgress] = useState<number | null>(null);
   const [source, setSource] = useState<LanguageCode>(defaultDirection.source);
   const [target, setTarget] = useState<LanguageCode>(defaultDirection.target);
-  const [mode, setMode] = useState<"file" | "link">("file");
+  const [mode, setMode] = useState<"file" | "link">("link");
   const [link, setLink] = useState("");
   const [resolved, setResolved] = useState<ResolvedLink | null>(null);
   const [episodeIdx, setEpisodeIdx] = useState(0);
@@ -182,7 +182,7 @@ export default function StudioPage() {
         <section className="h-fit rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
           <h2 className="text-lg font-semibold">New dub</h2>
           <div className="mt-4 grid grid-cols-2 rounded-lg bg-slate-100 p-1 text-sm" role="tablist">
-            {([["file", "Upload a file"], ["link", "Podcast link"]] as const).map(([m, label]) => (
+            {([["link", "Podcast link"], ["file", "Upload a file"]] as const).map(([m, label]) => (
               <button
                 key={m}
                 type="button"
@@ -284,7 +284,7 @@ export default function StudioPage() {
           {jobs === null ? (
             <p className="mt-4 text-slate-500">Loading…</p>
           ) : jobs.length === 0 ? (
-            <p className="mt-4 text-slate-500">No jobs yet. Upload a file to start.</p>
+            <p className="mt-4 text-slate-500">No jobs yet. Paste a link or upload a file to start.</p>
           ) : (
             <ul className="mt-4 divide-y divide-slate-200 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
               {jobs.map((j) => (

@@ -102,7 +102,7 @@ export async function fetchYoutubeAudio(
   const wait = () => Math.max(0, Math.min(60, Math.floor((opts.deadline - Date.now()) / 1000)));
   const start = await call(`/acts/${ACTOR}/runs?maxTotalChargeUsd=1&waitForFinish=${wait()}`, {
     method: "POST",
-    body: JSON.stringify({ videos: [{ url: watchUrl(id) }], audioQuality: "best" }),
+    body: JSON.stringify({ videos: [{ url: watchUrl(id) }], audioQuality: "aac" }),
   });
   let run = ((await start.json()) as { data: Run }).data;
   while (run.status === "READY" || run.status === "RUNNING") {

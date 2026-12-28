@@ -375,3 +375,14 @@ func tempDir() -> URL {
         #expect(c.interruptedUploads.map(\.jobId) == ["j1"])
     }
 }
+
+@Suite @MainActor struct NewJobDefaultsTests {
+    @Test func linkIsTheDefaultAndFirstSource() {
+        let api = FakeAPI()
+        let m = NewJobModel(api: api, uploads: UploadCoordinator(api: api, transport: FakeTransport(), directory: tempDir()))
+        #expect(m.mode == .link)
+        #expect(NewJobModel.Mode.allCases.first == .link)
+        m.setFile(PickedFile(url: tempDir().appendingPathComponent("a.m4a"), name: "a.m4a", size: 10, contentType: "audio/mp4", durationS: 5))
+        #expect(m.mode == .file)
+    }
+}

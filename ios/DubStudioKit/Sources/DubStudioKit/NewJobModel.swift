@@ -36,9 +36,9 @@ public struct PickedFile: Sendable, Equatable {
 /// New job: a file (background upload) or a podcast / YouTube link.
 @Observable @MainActor
 public final class NewJobModel: Identifiable {
-    public enum Mode: String, Sendable, CaseIterable { case file, link }
+    public enum Mode: String, Sendable, CaseIterable { case link, file }
 
-    public var mode: Mode = .file { didSet { if mode != oldValue { errorMessage = nil } } }
+    public var mode: Mode = .link { didSet { if mode != oldValue { errorMessage = nil } } }
     public var title = ""
     public private(set) var languages: [LanguageOption] = []
     public var sourceLang = ""
@@ -131,8 +131,10 @@ public final class NewJobModel: Identifiable {
     private func validate(_ f: PickedFile) { errorMessage = problem(f) }
 
     /// Use a picked (already copied) file. The previous pick's copy is deleted.
+    /// Picking a file also switches to the File source.
     public func setFile(_ picked: PickedFile) {
         if let old = file, old.url != picked.url { try? FileManager.default.removeItem(at: old.url) }
+        mode = .file
         file = picked
         validate(picked)
     }
