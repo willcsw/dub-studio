@@ -287,7 +287,21 @@
     "%lld new": {},
     "Couldn't refresh: %@": {},
     "You're offline.": {},
-    "paused": {}
+    "paused": {},
+    "Ask AI": {},
+    "Ask AI about this line": {},
+    "Ask about this text…": {},
+    "Explain this and check the translation": {},
+    "PodBridge AI is thinking…": {},
+    "PodBridge AI couldn't answer.": {},
+    "Try again": {},
+    "Reply, or ask AI a follow-up": {},
+    "AI": {},
+    "AI answer by %@": {},
+    "Could not ask AI.": {},
+    "Sign in with your email to ask AI.": {},
+    "Select up to %@ characters to ask about.": {},
+    "PodBridge AI answered.": {}
   },
   "version": "1.0"
 }

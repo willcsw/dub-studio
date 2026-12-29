@@ -27,9 +27,12 @@ public func ago(_ iso: String, now: Date = Date()) -> String {
 
 /// The comment being written: a selection in one column (not yet saved).
 public struct CommentDraft: Sendable, Hashable {
+    /// A comment, or a question for PodBridge AI ("Ask AI").
+    public enum Kind: Sendable, Hashable { case comment, ai }
     public var side: Side
     public var anchor: Anchor
     public var quote: String
+    public var kind: Kind = .comment
 }
 
 /// Tabs of the comments list.
@@ -105,8 +108,13 @@ public final class CommentsModel {
 
     public func memberName(_ id: String) -> String? { members.first { $0.id == id }?.name }
     public func isMine(_ c: CommentDTO) -> Bool { me?.memberId != nil && me?.memberId == c.authorId }
-    public func canEdit(_ c: CommentDTO) -> Bool { isMine(c) }
-    public func canDelete(_ c: CommentDTO) -> Bool { isMine(c) || me?.role == "admin" }
+    public func canEdit(_ c: CommentDTO) -> Bool { !c.isAi && isMine(c) }
+    /// Your own comments; AI answers for whoever started the thread; anything for an admin.
+    public func canDelete(_ c: CommentDTO, in thread: ThreadDTO) -> Bool {
+        if me?.role == "admin" { return true }
+        guard let id = me?.memberId else { return false }
+        return c.isAi ? thread.createdBy == id : c.authorId == id
+    }
 
     public static func link(jobId: String, threadId: String) -> URL {
         var c = URLComponents(url: webBase.appending(path: "studio/jobs/\(jobId)"), resolvingAgainstBaseURL: false)!
@@ -179,13 +187,18 @@ public final class CommentsModel {
         draft = nil
     }
 
-    public func startDraft(side: Side, anchor: Anchor, quote: String) {
+    public func startDraft(side: Side, anchor: Anchor, quote: String, kind: CommentDraft.Kind = .comment) {
         guard canComment else {
-            error = me?.memberId == nil ? String(localized: "Sign in with your email to comment.")
-                : String(localized: "You're offline. Comments are read-only until you reconnect.")
+            error = me?.memberId != nil ? String(localized: "You're offline. Comments are read-only until you reconnect.")
+                : kind == .ai ? String(localized: "Sign in with your email to ask AI.")
+                : String(localized: "Sign in with your email to comment.")
             return
         }
-        draft = CommentDraft(side: side, anchor: anchor, quote: quote)
+        if kind == .ai && quote.utf16.count > AskAI.maxQuoteChars {
+            error = String(localized: "Select up to \(String(AskAI.maxQuoteChars)) characters to ask about.")
+            return
+        }
+        draft = CommentDraft(side: side, anchor: anchor, quote: quote, kind: kind)
         focusedId = draftThreadId
     }
 
@@ -216,10 +229,43 @@ public final class CommentsModel {
         }
     }
 
-    /// Save the draft with this body.
+    /// Save the draft with this body (for "Ask AI", the body is the question).
     public func submitDraft(body: String) async -> Bool {
         guard let d = draft else { return false }
-        return await create(side: d.side, anchor: d.anchor, quote: d.quote, body: body)
+        switch d.kind {
+        case .comment: return await create(side: d.side, anchor: d.anchor, quote: d.quote, body: body)
+        case .ai: return await ask(side: d.side, anchor: d.anchor, quote: d.quote, question: body)
+        }
+    }
+
+    /// Ask PodBridge AI about a selection: a new thread whose first comment is the question.
+    @discardableResult
+    public func ask(side: Side, anchor: Anchor, quote: String, question: String) async -> Bool {
+        error = nil
+        do {
+            let id = try await api.askAI(jobId: jobId, side: side, anchor: anchor, quote: quote, question: question)
+            draft = nil
+            await refresh()
+            focusedId = id
+            return true
+        } catch APIError.server(status: 409, _) {
+            error = String(localized: "The text changed, select again.")
+            cancelDraft()
+            return false
+        } catch {
+            self.error = Self.message(error, fallback: String(localized: "Could not ask AI."))
+            return false
+        }
+    }
+
+    /// A follow-up question to PodBridge AI in a thread (posted as your reply).
+    public func askFollowUp(threadId: String, question: String) async -> Bool {
+        await act(String(localized: "Could not ask AI.")) { try await $0.askAIAgain(threadId: threadId, question: question) }
+    }
+
+    /// Ask PodBridge AI to answer the thread's last question again.
+    public func retryAI(threadId: String) async {
+        await act(String(localized: "Could not ask AI.")) { try await $0.askAIAgain(threadId: threadId, question: nil) }
     }
 
     public func reply(threadId: String, body: String) async -> Bool {

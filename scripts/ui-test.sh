@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 
 PORT=3200
 API_BASE="http://localhost:${PORT}"
-DESTINATION="${UI_TEST_DESTINATION:-platform=iOS Simulator,name=iPhone 16}"
+DESTINATION="${UI_TEST_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro}"
 LOG="$(mktemp -t dub-ui-test-server).log"
 
 if lsof -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then

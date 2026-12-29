@@ -11,7 +11,7 @@ struct TranscriptView: View {
     let actions: LineActions
     /// Nil until the comments have loaded (lines then show plain selectable text).
     var comments: CommentsModel?
-    var onComment: (Side, CommentAnchor, String) -> Void = { _, _, _ in }
+    var onComment: (Side, CommentAnchor, String, CommentDraft.Kind) -> Void = { _, _, _, _ in }
     var onOpenThread: (String) -> Void = { _ in }
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize

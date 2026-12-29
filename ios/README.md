@@ -10,9 +10,9 @@ SwiftUI app (iOS 17+, Swift 6, strict concurrency) over the Next.js backend.
 ```sh
 cd ios && xcodegen                      # generates DubStudio.xcodeproj (gitignored)
 # Kit tests (package scheme, run from the package dir):
-cd ios/DubStudioKit && xcodebuild test -scheme DubStudioKit -destination 'platform=iOS Simulator,name=iPhone 16'
+cd ios/DubStudioKit && xcodebuild test -scheme DubStudioKit -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
 # App build (unsigned simulator build):
-xcodebuild -project ios/DubStudio.xcodeproj -scheme DubStudio -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO build
+xcodebuild -project ios/DubStudio.xcodeproj -scheme DubStudio -destination 'platform=iOS Simulator,name=iPhone 18 Pro' CODE_SIGNING_ALLOWED=NO build
 ```
 
 ## UI tests

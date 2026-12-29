@@ -92,11 +92,20 @@ struct CommentsPane: View {
                             .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                             .padding(.leading, 8)
                             .overlay(alignment: .leading) { Rectangle().fill(Color(HighlightColors.focused)).frame(width: 2) }
-                        ComposerView(members: model.members, placeholder: "Comment or add others with @", submitLabel: "Comment",
-                                     autoFocus: true, onCancel: { model.cancelDraft() }) { body in
-                            await model.submitDraft(body: body)
+                        if draft.kind == .ai {
+                            ComposerView(members: model.members, initial: AskAI.defaultQuestion, placeholder: "Ask about this text…",
+                                         submitLabel: "Ask AI", autoFocus: true, maxLength: AskAI.maxQuestionChars,
+                                         onCancel: { model.cancelDraft() }) { body in
+                                await model.submitDraft(body: body)
+                            }
+                            .id(draft)
+                        } else {
+                            ComposerView(members: model.members, placeholder: "Comment or add others with @", submitLabel: "Comment",
+                                         autoFocus: true, onCancel: { model.cancelDraft() }) { body in
+                                await model.submitDraft(body: body)
+                            }
+                            .id(draft)
                         }
-                        .id(draft)
                     } else if let thread = model.focused {
                         ThreadView(thread: thread, model: model) { url in
                             UIPasteboard.general.url = url

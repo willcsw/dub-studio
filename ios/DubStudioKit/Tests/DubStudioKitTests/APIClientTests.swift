@@ -292,4 +292,23 @@ import Testing
         #expect(r[6].method == "DELETE" && r[6].path == "/api/comments/c1")
         #expect(r[7].method == "GET" && r[7].path == "/api/members")
     }
+
+    @Test func askAIRoutes() async throws {
+        let stub = Stub { r, _ in
+            r.path == "/api/jobs/j1/ask" ? .json(200, #"{"id":"t3"}"#) : .json(200, #"{"ok":true}"#)
+        }
+        let api = makeClient(stub)
+        let anchor = Anchor(startSeg: "s1", startOffset: 1, endSeg: "s2", endOffset: 3)
+        #expect(try await api.askAI(jobId: "j1", side: .source, anchor: anchor, quote: "ab", question: "Why?") == "t3")
+        try await api.askAIAgain(threadId: "t1", question: "And?")
+        try await api.askAIAgain(threadId: "t1", question: nil)
+
+        let r = stub.requests
+        #expect(r[0].method == "POST" && r[0].path == "/api/jobs/j1/ask")
+        #expect(r[0].jsonBody == ["side": .string("source"), "quote": .string("ab"), "question": .string("Why?"),
+                                  "anchor": .object(["startSeg": .string("s1"), "startOffset": .number(1),
+                                                     "endSeg": .string("s2"), "endOffset": .number(3)])])
+        #expect(r[1].method == "POST" && r[1].path == "/api/comments/threads/t1/ask" && r[1].jsonBody == ["question": .string("And?")])
+        #expect(r[2].path == "/api/comments/threads/t1/ask" && r[2].jsonBody == ["retry": .bool(true)])
+    }
 }

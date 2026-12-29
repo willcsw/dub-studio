@@ -10,20 +10,25 @@ struct ComposerView: View {
     let submitLabel: LocalizedStringKey
     var autoFocus = false
     var onCancel: (() -> Void)?
+    /// A second button left of submit, sending the same text (e.g. "Ask AI" in an AI thread).
+    var secondary: (label: LocalizedStringKey, id: String, onSubmit: (String) async -> Bool)?
+    /// The web's textarea maxLength (UTF-16 units).
+    let maxLength: Int
     let onSubmit: (String) async -> Bool
     @FocusState private var focused: Bool
 
-    /// The web's textarea maxLength (UTF-16 units).
-    private static let maxLength = 4000
-
     init(members: [Member], initial: String = "", placeholder: LocalizedStringKey, submitLabel: LocalizedStringKey,
-         autoFocus: Bool = false, onCancel: (() -> Void)? = nil, onSubmit: @escaping (String) async -> Bool) {
+         autoFocus: Bool = false, maxLength: Int = 4000, onCancel: (() -> Void)? = nil,
+         secondary: (label: LocalizedStringKey, id: String, onSubmit: (String) async -> Bool)? = nil,
+         onSubmit: @escaping (String) async -> Bool) {
         _model = State(initialValue: ComposerModel(members: members, initial: initial))
         self.members = members
         self.placeholder = placeholder
         self.submitLabel = submitLabel
         self.autoFocus = autoFocus
+        self.maxLength = maxLength
         self.onCancel = onCancel
+        self.secondary = secondary
         self.onSubmit = onSubmit
     }
 
@@ -38,7 +43,7 @@ struct ComposerView: View {
                                                                   lineWidth: focused ? 2 : 1))
                 .accessibilityIdentifier("commentField")
                 .onChange(of: model.text) { _, t in
-                    if t.utf16.count > Self.maxLength { model.text = t.prefixUTF16(Self.maxLength) }
+                    if t.utf16.count > maxLength { model.text = t.prefixUTF16(maxLength) }
                 }
             if !model.matches.isEmpty {
                 MentionPicker(members: model.matches) { model.choose($0) }
@@ -46,6 +51,17 @@ struct ComposerView: View {
             HStack(spacing: 8) {
                 if let onCancel {
                     Button("Cancel", action: onCancel).buttonStyle(.bordered)
+                }
+                if let secondary {
+                    Button {
+                        Task { await model.submit(secondary.onSubmit) }
+                    } label: {
+                        Label(secondary.label, systemImage: "sparkles")
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.indigo)
+                    .disabled(!model.canSubmit)
+                    .accessibilityIdentifier(secondary.id)
                 }
                 Button {
                     Task { await model.submit(onSubmit) }

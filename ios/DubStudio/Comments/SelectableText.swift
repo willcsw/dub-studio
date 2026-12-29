@@ -9,7 +9,7 @@ extension UIColor {
 }
 
 /// One line's text in one column, exactly as stored, selectable like a document: the edit menu
-/// gets "Comment", comment highlights sit behind the text, and tapping a highlight opens its thread.
+/// gets "Comment" and "Ask AI", comment highlights sit behind the text, and tapping a highlight opens its thread.
 ///
 /// Selections are `NSRange`s in UTF-16 units, the same units as the backend's anchor offsets.
 struct SelectableText: UIViewRepresentable {
@@ -18,7 +18,7 @@ struct SelectableText: UIViewRepresentable {
     let side: Side
     let highlights: [HighlightRange]
     let focusedThreadId: String?
-    let onComment: (CommentAnchor, String) -> Void
+    let onComment: (CommentAnchor, String, CommentDraft.Kind) -> Void
     let onTapHighlight: (String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -68,10 +68,16 @@ struct SelectableText: UIViewRepresentable {
     }
 
     private func accessibilityActions(_ c: Coordinator) -> [UIAccessibilityCustomAction] {
-        var actions = [UIAccessibilityCustomAction(name: String(localized: "Comment on line")) { [weak c] _ in
-            c?.commentOnWholeLine()
-            return true
-        }]
+        var actions = [
+            UIAccessibilityCustomAction(name: String(localized: "Comment on line")) { [weak c] _ in
+                c?.commentOnWholeLine(.comment)
+                return true
+            },
+            UIAccessibilityCustomAction(name: String(localized: "Ask AI about this line")) { [weak c] _ in
+                c?.commentOnWholeLine(.ai)
+                return true
+            },
+        ]
         var seen = Set<String>()
         for p in pieces(text: text, ranges: highlights) {
             for id in p.threads where id != draftThreadId && seen.insert(id).inserted {
@@ -98,28 +104,32 @@ struct SelectableText: UIViewRepresentable {
 
         init(_ parent: SelectableText) { self.parent = parent }
 
-        // MARK: Edit menu: "Comment"
+        // MARK: Edit menu: "Comment", "Ask AI"
 
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
                       suggestedActions: [UIMenuElement]) -> UIMenu? {
             guard anchorFor(range: range, text: parent.text, segmentId: parent.segmentId, side: parent.side) != nil else {
                 return UIMenu(children: suggestedActions)
             }
-            let comment = UIAction(title: String(localized: "Comment"), image: UIImage(systemName: "text.bubble")) { [weak self, weak textView] _ in
-                guard let self, let textView else { return }
-                self.comment(range: textView.selectedRange)
-                textView.selectedRange = NSRange(location: 0, length: 0)
+            func action(_ title: String, _ image: String, _ kind: CommentDraft.Kind) -> UIAction {
+                UIAction(title: title, image: UIImage(systemName: image)) { [weak self, weak textView] _ in
+                    guard let self, let textView else { return }
+                    self.comment(range: textView.selectedRange, kind)
+                    textView.selectedRange = NSRange(location: 0, length: 0)
+                }
             }
-            return UIMenu(children: [comment] + suggestedActions)
+            let comment = action(String(localized: "Comment"), "text.bubble", .comment)
+            let ask = action(String(localized: "Ask AI"), "sparkles", .ai)
+            return UIMenu(children: [comment, ask] + suggestedActions)
         }
 
-        private func comment(range: NSRange) {
+        private func comment(range: NSRange, _ kind: CommentDraft.Kind) {
             guard let (anchor, quote) = anchorFor(range: range, text: parent.text, segmentId: parent.segmentId, side: parent.side) else { return }
-            parent.onComment(anchor, quote)
+            parent.onComment(anchor, quote, kind)
         }
 
-        func commentOnWholeLine() {
-            comment(range: NSRange(location: 0, length: (parent.text as NSString).length))
+        func commentOnWholeLine(_ kind: CommentDraft.Kind) {
+            comment(range: NSRange(location: 0, length: (parent.text as NSString).length), kind)
         }
 
         // MARK: Tapping a highlight

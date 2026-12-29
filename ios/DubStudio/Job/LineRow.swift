@@ -14,12 +14,12 @@ struct LineComments {
     var focusedId: String?
     /// Open threads starting on this line (the web's "💬 n" chip on narrow screens).
     var threadIds: [String] = []
-    var onComment: (Side, CommentAnchor, String) -> Void
+    var onComment: (Side, CommentAnchor, String, CommentDraft.Kind) -> Void
     var onOpen: (String) -> Void
 }
 
 /// One line's text in one column: exactly the stored string (never trimmed), selectable, with
-/// comment highlights and a "Comment" edit-menu item.
+/// comment highlights and "Comment" / "Ask AI" edit-menu items.
 struct LineText: View {
     let text: String
     let segmentId: String
@@ -31,7 +31,7 @@ struct LineText: View {
             SelectableText(text: text, segmentId: segmentId, side: side,
                            highlights: side == .target ? comments.target : comments.source,
                            focusedThreadId: comments.focusedId,
-                           onComment: { comments.onComment(side, $0, $1) },
+                           onComment: { comments.onComment(side, $0, $1, $2) },
                            onTapHighlight: comments.onOpen)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {

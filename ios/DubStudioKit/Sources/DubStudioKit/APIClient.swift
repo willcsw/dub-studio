@@ -94,6 +94,11 @@ public protocol DubAPI: Sendable {
     func deleteComment(commentId: String) async throws
     func setStatus(threadId: String, status: ThreadStatus) async throws
     func markRead(threadId: String) async throws
+    /// Ask PodBridge AI about a selection: starts a thread with the question; the answer follows as a comment.
+    @discardableResult
+    func askAI(jobId: String, side: Side, anchor: Anchor, quote: String, question: String) async throws -> String
+    /// Ask again in a thread: a follow-up `question`, or nil to retry the last one.
+    func askAIAgain(threadId: String, question: String?) async throws
     func members() async throws -> [Member]
 }
 
@@ -310,6 +315,23 @@ public actor APIClient: DubAPI {
 
     public func markRead(threadId: String) async throws {
         _ = try await send(.post("api/comments/threads/\(seg(threadId))/read", nil))
+    }
+
+    @discardableResult
+    public func askAI(jobId: String, side: Side, anchor: Anchor, quote: String, question: String) async throws -> String {
+        struct R: Decodable { var id: String }
+        let a: JSONValue = .object([
+            "startSeg": .string(anchor.startSeg), "startOffset": .number(Double(anchor.startOffset)),
+            "endSeg": .string(anchor.endSeg), "endOffset": .number(Double(anchor.endOffset)),
+        ])
+        return try await decode(R.self, .post("api/jobs/\(seg(jobId))/ask", [
+            "side": .string(side.rawValue), "anchor": a, "quote": .string(quote), "question": .string(question),
+        ])).id
+    }
+
+    public func askAIAgain(threadId: String, question: String?) async throws {
+        let body: [String: JSONValue] = question.map { ["question": .string($0)] } ?? ["retry": .bool(true)]
+        _ = try await send(.post("api/comments/threads/\(seg(threadId))/ask", body))
     }
 
     public func members() async throws -> [Member] {

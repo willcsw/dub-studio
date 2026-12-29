@@ -275,11 +275,31 @@ public struct CommentDTO: Codable, Sendable, Hashable {
     public var mentions: [String]
     public var createdAt: String
     public var editedAt: String?
+    /// An answer from PodBridge AI (`authorId` is "ai"); missing in older servers and caches.
+    public var isAi: Bool
+    /// The model that wrote an AI answer.
+    public var aiModel: String?
 
     public init(id: String, authorId: String, authorName: String, body: String,
-                mentions: [String], createdAt: String, editedAt: String?) {
+                mentions: [String], createdAt: String, editedAt: String?, isAi: Bool = false, aiModel: String? = nil) {
         self.id = id; self.authorId = authorId; self.authorName = authorName; self.body = body
         self.mentions = mentions; self.createdAt = createdAt; self.editedAt = editedAt
+        self.isAi = isAi; self.aiModel = aiModel
+    }
+
+    enum CodingKeys: String, CodingKey { case id, authorId, authorName, body, mentions, createdAt, editedAt, isAi, aiModel }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        authorId = try c.decode(String.self, forKey: .authorId)
+        authorName = try c.decode(String.self, forKey: .authorName)
+        body = try c.decode(String.self, forKey: .body)
+        mentions = try c.decode([String].self, forKey: .mentions)
+        createdAt = try c.decode(String.self, forKey: .createdAt)
+        editedAt = try c.decodeIfPresent(String.self, forKey: .editedAt)
+        isAi = try c.decodeIfPresent(Bool.self, forKey: .isAi) ?? false
+        aiModel = try c.decodeIfPresent(String.self, forKey: .aiModel)
     }
 }
 
@@ -298,15 +318,24 @@ public struct ThreadDTO: Codable, Sendable, Hashable {
     public var updatedAt: String
     public var comments: [CommentDTO]
     public var unread: Bool
+    /// "pending" while PodBridge AI answers, "failed" when it couldn't, else nil.
+    public var aiStatus: String?
+    /// When the current AI answer was requested (a pending answer goes stale after 2 minutes).
+    public var aiRequestedAt: String?
 
     public init(id: String, side: Side, anchor: Anchor?, quote: String, originalQuote: String,
                 anchorLost: Bool, status: String, resolvedBy: String?, resolvedAt: String?,
-                createdBy: String, createdAt: String, updatedAt: String, comments: [CommentDTO], unread: Bool) {
+                createdBy: String, createdAt: String, updatedAt: String, comments: [CommentDTO], unread: Bool,
+                aiStatus: String? = nil, aiRequestedAt: String? = nil) {
         self.id = id; self.side = side; self.anchor = anchor; self.quote = quote
         self.originalQuote = originalQuote; self.anchorLost = anchorLost; self.status = status
         self.resolvedBy = resolvedBy; self.resolvedAt = resolvedAt; self.createdBy = createdBy
         self.createdAt = createdAt; self.updatedAt = updatedAt; self.comments = comments; self.unread = unread
+        self.aiStatus = aiStatus; self.aiRequestedAt = aiRequestedAt
     }
+
+    /// PodBridge AI is part of this thread (an answer, or one pending or failed), so it offers "Ask AI" follow-ups.
+    public var hasAI: Bool { aiStatus != nil || comments.contains { $0.isAi } }
 }
 
 /// One row of `GET /api/members` (raw DB columns, snake_case).

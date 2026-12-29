@@ -273,9 +273,9 @@ private struct PT: Equatable {
         let m = CommentsModel(jobId: "j1", api: FakeAPI(), me: me)
         #expect(m.canEdit(makeComment("c", author: "m1")))
         #expect(!m.canEdit(makeComment("c", author: "m2")))
-        #expect(!m.canDelete(makeComment("c", author: "m2")))
+        #expect(!m.canDelete(makeComment("c", author: "m2"), in: makeThread("t")))
         let admin = CommentsModel(jobId: "j1", api: FakeAPI(), me: Me(memberId: "m9", email: nil, name: "Ad", role: "admin"))
-        #expect(admin.canDelete(makeComment("c", author: "m2")))
+        #expect(admin.canDelete(makeComment("c", author: "m2"), in: makeThread("t")))
         #expect(!admin.canEdit(makeComment("c", author: "m2")))
     }
 

@@ -92,7 +92,41 @@ final class FlowTests: XCTestCase {
     func testSelectWordThenComment() {
         let app = launch()
         openSampleJob(app)
+        selectLastCharacterOfLine3(app)
 
+        let comment = app.menuItems["Comment"]
+        XCTAssertTrue(comment.waitForExistence(timeout: 5), "the edit menu offers Comment")
+        comment.tap()
+
+        XCTAssertTrue(app.descendants(matching: .any)["commentField"].firstMatch.waitForExistence(timeout: 10),
+                      "the composer opens")
+        XCTAssertTrue(app.staticTexts["字"].waitForExistence(timeout: 5), "the composer quotes 字")
+    }
+
+    @MainActor
+    func testSelectWordThenAskAI() {
+        let app = launch()
+        openSampleJob(app)
+        selectLastCharacterOfLine3(app)
+
+        let ask = app.menuItems["Ask AI"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 5), "the edit menu offers Ask AI")
+        ask.tap()
+
+        let field = app.descendants(matching: .any)["commentField"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the question box opens")
+        XCTAssertEqual(field.value as? String, "Explain this and check the translation", "the question is prefilled")
+        app.buttons["commentSubmit"].tap()
+
+        // The local server's fake model answers "**Test answer.**\n\n- It reads well." as PodBridge AI.
+        XCTAssertTrue(element(app, containing: "It reads well.").waitForExistence(timeout: 30), "the AI answer arrives")
+        XCTAssertTrue(element(app, containing: "PodBridge AI").exists, "the answer is from PodBridge AI")
+        XCTAssertTrue(app.buttons["askAIFollowUp"].waitForExistence(timeout: 10), "the thread offers an Ask AI follow-up")
+    }
+
+    /// Double-tap line 3's last character, "字", which opens the edit menu on it.
+    @MainActor
+    private func selectLastCharacterOfLine3(_ app: XCUIApplication) {
         // Lines load lazily: bring line 3 on screen. Selectable text needs the comments to have
         // loaded (then lines are UITextViews).
         scrollIntoView(app.buttons["lineMenu-3"], in: app)
@@ -108,14 +142,6 @@ final class FlowTests: XCTestCase {
         line.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: textFrame.maxX - line.frame.minX - charWidth / 2, dy: textFrame.height / 2))
             .doubleTap()
-
-        let comment = app.menuItems["Comment"]
-        XCTAssertTrue(comment.waitForExistence(timeout: 5), "the edit menu offers Comment")
-        comment.tap()
-
-        XCTAssertTrue(app.descendants(matching: .any)["commentField"].firstMatch.waitForExistence(timeout: 10),
-                      "the composer opens")
-        XCTAssertTrue(app.staticTexts["字"].waitForExistence(timeout: 5), "the composer quotes 字")
     }
 
     @MainActor

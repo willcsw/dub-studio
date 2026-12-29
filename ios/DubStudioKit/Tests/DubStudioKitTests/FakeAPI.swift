@@ -27,6 +27,8 @@ final class FakeAPI: DubAPI, @unchecked Sendable {
         var deleteCommentCalls: [String] = []
         var setStatusCalls: [(threadId: String, status: ThreadStatus)] = []
         var markReadCalls: [String] = []
+        var askCalls: [(side: Side, anchor: Anchor, quote: String, question: String)] = []
+        var askAgainCalls: [(threadId: String, question: String?)] = []
     }
     private let lock = OSAllocatedUnfairLock(initialState: State())
     var state: State { lock.withLock { $0 } }
@@ -142,6 +144,15 @@ final class FakeAPI: DubAPI, @unchecked Sendable {
     }
     func deleteComment(commentId: String) async throws {
         lock.withLock { $0.deleteCommentCalls.append(commentId) }
+        try commentActionResult.get()
+    }
+    var askResult: Result<String, Error> = .success("ai-thread")
+    func askAI(jobId: String, side: Side, anchor: Anchor, quote: String, question: String) async throws -> String {
+        lock.withLock { $0.askCalls.append((side, anchor, quote, question)) }
+        return try askResult.get()
+    }
+    func askAIAgain(threadId: String, question: String?) async throws {
+        lock.withLock { $0.askAgainCalls.append((threadId, question)) }
         try commentActionResult.get()
     }
     func setStatus(threadId: String, status: ThreadStatus) async throws {

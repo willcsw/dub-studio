@@ -135,7 +135,7 @@ struct JobView: View {
                                    playingLine: playingLine,
                                    actions: lineActions(hasDub: job.outputPath != nil),
                                    comments: comments.hasLoaded ? comments : nil,
-                                   onComment: { side, anchor, quote in comments.startDraft(side: side, anchor: anchor, quote: quote) },
+                                   onComment: { side, anchor, quote, kind in comments.startDraft(side: side, anchor: anchor, quote: quote, kind: kind) },
                                    onOpenThread: { id in Task { await comments.open(id) } })
                 }
                 .padding()
